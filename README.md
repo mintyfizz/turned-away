@@ -52,7 +52,7 @@ history), so it costs nothing to host, loads in about a second, and does all fil
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph SRC["Source"]
         API["RASFF Window<br/>public backend API"]
     end
