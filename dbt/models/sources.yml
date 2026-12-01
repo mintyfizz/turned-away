@@ -1,0 +1,14 @@
+version: 2
+
+sources:
+  - name: raw
+    description: Flattened RASFF Window records written by `python -m rasff.load`.
+    tables:
+      - name: notifications
+        columns:
+          - name: notification_id
+            data_tests: [unique, not_null]
+      - name: findings
+      - name: country_flags
+      - name: measures
+      - name: parse_issues

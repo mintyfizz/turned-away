@@ -1,0 +1,52 @@
+name: daily-refresh
+
+on:
+  schedule:
+    - cron: "17 5 * * *"   # 05:17 UTC every day
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest -q
+
+      # raw files and ingest state persist between runs as a cache
+      - uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: rasff-data-${{ github.run_id }}
+          restore-keys: rasff-data-
+
+      # --full walks all ~340 search pages (cheap) and fetches only unseen
+      # details, capped per run so the first backfill spreads over ~12 days
+      - run: python -m rasff.ingest --full --max-new 3000
+      # save even if a later step fails, so fetched records are never lost
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: data
+          key: rasff-data-${{ github.run_id }}
+
+      - run: python -m rasff.load
+      - run: cd dbt && dbt build --profiles-dir .
+
+      - name: Export marts
+        run: |
+          mkdir -p exports
+          python - <<'EOF'
+          import duckdb
+          con = duckdb.connect("data/warehouse.duckdb", read_only=True)
+          for t in ["mart_africa_border_rejections", "fct_notification_origins", "mart_parse_quality"]:
+              con.execute(f"copy marts.{t} to 'exports/{t}.csv' (header)")
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marts
+          path: exports/

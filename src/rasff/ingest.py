@@ -1,0 +1,101 @@
+"""Extract: pull RASFF notifications into append-only raw JSONL files.
+
+Raw files are never edited. Each detail record is stored exactly as the API
+returned it, except for fields that hold personal data (contact persons), which
+are dropped before anything touches disk.
+
+Incremental logic: a notification is (re)fetched when it is new, or when its
+summary's validation date is newer than what we stored. Stop paging once a
+whole page holds nothing new (results come newest first), unless --full.
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import logging
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .client import RasffClient
+
+log = logging.getLogger("ingest")
+
+RAW_DIR = Path("data/raw")
+STATE_FILE = Path("data/state/seen.json")
+PII_FIELDS = ("additionalInformations",)  # contact person names and e-mails
+
+
+def strip_pii(record: dict) -> dict:
+    return {k: v for k, v in record.items() if k not in PII_FIELDS}
+
+
+def load_state() -> dict[str, str]:
+    if STATE_FILE.exists():
+        return json.loads(STATE_FILE.read_text())
+    return {}
+
+
+def save_state(state: dict[str, str]) -> None:
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state))
+    tmp.replace(STATE_FILE)
+
+
+def run(full: bool = False, max_pages: int | None = None, per_page: int = 100,
+        max_new: int | None = None, client: RasffClient | None = None) -> int:
+    client = client or RasffClient()
+    state = load_state()
+    run_ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    out_path = RAW_DIR / f"details_{run_ts}.jsonl.gz"
+
+    fetched = 0
+    stale_in_page = 0
+    with gzip.open(out_path, "wt", encoding="utf-8") as out:
+        for i, summary in enumerate(client.iter_summaries(per_page, max_pages)):
+            nid = str(summary["notifId"])
+            stamp = summary.get("ecValidationDate") or ""
+            if state.get(nid) == stamp:
+                stale_in_page += 1
+            else:
+                detail = strip_pii(client.detail(int(nid)))
+                detail["_ingested_at"] = run_ts
+                detail["_summary"] = summary  # keeps originCountries list as shown in search
+                out.write(json.dumps(detail, ensure_ascii=False) + "\n")
+                state[nid] = stamp
+                fetched += 1
+                if fetched % 200 == 0:
+                    save_state(state)
+                    log.info("fetched %s details", fetched)
+                if max_new and fetched >= max_new:
+                    log.info("reached --max-new %s; the next run continues", max_new)
+                    break
+            # end of a page: stop early on incremental runs when nothing on it was new
+            if (i + 1) % per_page == 0:
+                if not full and stale_in_page == per_page:
+                    log.info("page fully up to date; stopping")
+                    break
+                stale_in_page = 0
+
+    save_state(state)
+    if fetched == 0:
+        out_path.unlink()
+    log.info("done: %s new or updated notifications -> %s", fetched, out_path if fetched else "-")
+    return fetched
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="Ingest RASFF Window notifications")
+    p.add_argument("--full", action="store_true", help="walk every page, not just new ones")
+    p.add_argument("--max-pages", type=int, default=None, help="limit pages (for testing)")
+    p.add_argument("--max-new", type=int, default=None,
+                   help="stop after this many detail fetches (lets CI backfill over several runs)")
+    args = p.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    run(full=args.full, max_pages=args.max_pages, max_new=args.max_new)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,55 @@
+version: 2
+
+models:
+  - name: stg_notifications
+    columns:
+      - name: notification_id
+        data_tests: [unique, not_null]
+      - name: validated_at
+        description: Parsed from 'dd-mm-yyyy hh:mm:ss'. Null here means the date format changed.
+        data_tests: [not_null]
+      - name: classification
+        data_tests:
+          - accepted_values:
+              values: ['alert notification', 'border rejection notification',
+                       'information notification for attention',
+                       'information notification for follow-up', 'news', 'non-compliance notification']
+              config: {severity: warn}
+
+  - name: stg_findings
+    columns:
+      - name: finding_id
+        data_tests: [unique, not_null]
+      - name: result_status
+        data_tests:
+          - accepted_values:
+              values: [numeric, qualitative, unparsed, empty]
+
+  - name: stg_country_flags
+    columns:
+      - name: country_code
+        data_tests:
+          - not_null
+      - name: role
+        data_tests:
+          - accepted_values:
+              values: [origin, notifying, distribution, operator, for_attention, for_follow_up]
+              config: {severity: warn}
+
+  - name: fct_findings
+    columns:
+      - name: times_over_limit
+        description: Measured level divided by the legal maximum, both in mg/kg.
+        data_tests:
+          - dbt_utils_free_non_negative
+
+  - name: fct_notification_origins
+    data_tests:
+      - unique_combination:
+          columns: [notification_id, origin_iso]
+    columns:
+      - name: notification_id
+        data_tests:
+          - relationships:
+              to: ref('stg_notifications')
+              field: notification_id
