@@ -4,330 +4,670 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Turned away · What food the EU refuses at its borders</title>
-<meta name="description" content="Live dashboard of EU food safety notifications (RASFF): what is rejected at the border, from where, and why. Updated daily.">
+<meta name="description" content="Live map and dashboard of food the EU stops at its borders: where it comes from, what was wrong with it, and what happened to it. Rebuilt daily from RASFF.">
+<meta property="og:title" content="Turned away: what food the EU refuses at its borders">
+<meta property="og:description" content="Live, daily-updated map of EU border rejections of food, from the RASFF alert system.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='none' stroke='%23f47230' stroke-width='4'/><path d='M7 25 25 7' stroke='%23f47230' stroke-width='4'/></svg>">
 <style>
 .viz-root {
   color-scheme: light;
-  --page: #f9f9f9; --surface-1: #ffffff;
-  --text-primary: #191919; --text-secondary: #666666;
-  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --page: #f6f6f4; --surface-1: #ffffff; --surface-2: #f1f1ef;
+  --text-primary: #191919; --text-secondary: #666666; --text-tertiary: #8a8a8a;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.09);
   --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
-  --hover: rgba(37,125,224,0.08);
+  --series-5: #ee7fac; --series-6: #6a4ce2;
+  --seq-0: #e3effc; --seq-1: #0e3d7e; --land: #e6e6e3; --land-stroke: #ffffff;
+  --route: #f47230; --hover: rgba(37,125,224,0.08); --accent: #f47230;
+  --shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.05);
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {
     color-scheme: dark;
-    --page: #0b0b0b; --surface-1: #191919;
-    --text-primary: #efefef; --text-secondary: #9c9c9c;
-    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --page: #0b0b0c; --surface-1: #161617; --surface-2: #1d1d1f;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --text-tertiary: #737373;
+    --grid: #2a2a2c; --axis: #474747; --border: rgba(255,255,255,0.08);
     --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
-    --hover: rgba(51,140,237,0.14);
+    --series-5: #e24d8b; --series-6: #9887ef;
+    --seq-0: #15263d; --seq-1: #9dc8f7; --land: #232326; --land-stroke: #0b0b0c;
+    --route: #ff8a4c; --hover: rgba(51,140,237,0.14); --accent: #ff8a4c;
+    --shadow: none;
   }
 }
 * { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
 body { margin: 0; }
 .viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh;
-  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-main { max-width: 1180px; margin: 0 auto; padding: 32px 20px 48px; }
-header h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.01em; }
-header p { margin: 0; color: var(--text-secondary); }
-.meta { margin-top: 6px; font-size: 13px; }
-a { color: var(--series-1); }
-.filters { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin: 24px 0 16px; }
-.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface-1); }
-.seg button { font: inherit; border: 0; background: none; color: var(--text-secondary); padding: 6px 12px; cursor: pointer; }
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+main { max-width: 1240px; margin: 0 auto; padding: 0 24px 64px; }
+a { color: var(--series-1); text-decoration: none; } a:hover { text-decoration: underline; }
+
+/* hero */
+.hero { display: grid; grid-template-columns: 1.35fr 1fr; gap: 40px; align-items: end; padding: 56px 0 28px; }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--series-3); box-shadow: 0 0 0 0 var(--series-3); animation: pulse 2s infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(0,184,148,.5); } 70% { box-shadow: 0 0 0 10px rgba(0,184,148,0); } 100% { box-shadow: 0 0 0 0 rgba(0,184,148,0); } }
+.hero h1 { font-size: clamp(44px, 7vw, 88px); line-height: .95; letter-spacing: -0.035em; margin: 14px 0 14px; font-weight: 700; }
+.hero h1 .big { display: block; font-variant-numeric: tabular-nums; }
+.hero h1 .unit { display: block; font-size: .42em; letter-spacing: -0.02em; font-weight: 600; color: var(--text-secondary); margin-top: 10px; }
+.hero .lede { font-size: 17px; color: var(--text-secondary); max-width: 560px; margin: 0; }
+.hero .lede b { color: var(--text-primary); font-weight: 600; }
+.ticker { background: var(--surface-1); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; box-shadow: var(--shadow); min-height: 186px; position: relative; overflow: hidden; }
+.ticker .head { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-secondary); margin-bottom: 10px; }
+.ticker .item { transition: opacity .45s, transform .45s; }
+.ticker .item.out { opacity: 0; transform: translateY(-8px); }
+.ticker .date { font-size: 12px; color: var(--text-tertiary); }
+.ticker .what { font-size: 20px; font-weight: 600; line-height: 1.25; margin: 4px 0 8px; letter-spacing: -0.01em; }
+.ticker .why { font-size: 14px; color: var(--text-secondary); }
+.ticker .why b { color: var(--accent); font-weight: 600; }
+.ticker .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); width: 0; }
+.ticker .bar.run { animation: fill 5s linear; }
+@keyframes fill { to { width: 100%; } }
+
+/* controls */
+.controls { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center;
+  padding: 12px 0; margin-bottom: 6px; background: color-mix(in srgb, var(--page) 88%, transparent); backdrop-filter: blur(10px); }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 3px; background: var(--surface-1); }
+.seg button { font: inherit; font-size: 13px; border: 0; background: none; color: var(--text-secondary); padding: 5px 12px; border-radius: 999px; cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-1); }
-.filters label { color: var(--text-secondary); font-size: 13px; display: inline-flex; gap: 8px; align-items: center; }
-select { font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
-.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px; }
-.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+select, input[type=search] { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 5px 6px 5px 11px; border-radius: 999px; background: var(--text-primary); color: var(--surface-1); }
+.chip button { border: 0; background: rgba(127,127,127,.35); color: inherit; width: 18px; height: 18px; border-radius: 50%; cursor: pointer; line-height: 1; padding: 0; }
+</style>
+<style>
+/* cards & layout */
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; box-shadow: var(--shadow); }
+.card h2 { font-size: 16px; margin: 0; letter-spacing: -0.01em; }
+.card .desc { color: var(--text-secondary); font-size: 13px; margin: 3px 0 14px; }
+.section-title { display: flex; align-items: baseline; gap: 12px; margin: 44px 0 14px; }
+.section-title h2 { font-size: 26px; letter-spacing: -0.02em; margin: 0; }
+.section-title span { color: var(--text-secondary); font-size: 14px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.span2 { grid-column: span 2; }
+
+/* map */
+.mapcard { padding: 0; overflow: hidden; position: relative; }
+.mapcard .maphead { position: absolute; top: 18px; left: 22px; right: 22px; display: flex; justify-content: space-between; gap: 12px; pointer-events: none; z-index: 2; }
+.mapcard .maphead > * { pointer-events: auto; }
+#map { display: block; width: 100%; }
+#map path.country { stroke: var(--land-stroke); stroke-width: .5; cursor: pointer; transition: fill .3s; }
+#map path.country:hover { stroke: var(--text-primary); stroke-width: 1; }
+#map path.country.sel { stroke: var(--accent); stroke-width: 1.5; }
+#map path.route { fill: none; stroke: var(--route); stroke-linecap: round; stroke-dasharray: 2 7; animation: flow 1.6s linear infinite; opacity: .75; pointer-events: none; }
+#map circle.post { fill: var(--route); stroke: var(--surface-1); stroke-width: 1.5; }
+@keyframes flow { to { stroke-dashoffset: -9; } }
+.maplegend { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); background: color-mix(in srgb, var(--surface-1) 85%, transparent); padding: 6px 10px; border-radius: 10px; }
+.maplegend .ramp { width: 120px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--seq-0), var(--seq-1)); }
+.maplegend .rt { width: 22px; border-top: 2px dashed var(--route); }
+.toggle { font-size: 12px; color: var(--text-secondary); display: inline-flex; gap: 6px; align-items: center; background: color-mix(in srgb, var(--surface-1) 85%, transparent); padding: 6px 10px; border-radius: 10px; cursor: pointer; }
+
+/* kpis */
 .kpi .label { color: var(--text-secondary); font-size: 13px; }
-.kpi .value { font-size: 30px; font-weight: 600; margin-top: 2px; }
-.kpi .sub { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
-.card h2 { font-size: 15px; margin: 0 0 2px; }
-.card .desc { color: var(--text-secondary); font-size: 12.5px; margin: 0 0 10px; }
-svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
-.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--text-secondary); margin: 4px 0 6px; }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
-.hbar-row { display: grid; grid-template-columns: 150px 1fr 48px; align-items: center; gap: 8px; height: 24px; border-radius: 6px; padding: 0 4px; }
+.kpi .value { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; margin-top: 4px; line-height: 1.1; }
+.kpi .sub { color: var(--text-secondary); font-size: 12.5px; margin-top: 4px; }
+.meter { height: 6px; border-radius: 3px; background: var(--surface-2); margin-top: 10px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--series-1); border-radius: 3px; transition: width .6s; }
+
+/* insights */
+.insight { position: relative; overflow: hidden; }
+.insight .tag { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+.insight .headline { font-size: 19px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.3; margin: 8px 0 6px; }
+.insight .body { color: var(--text-secondary); font-size: 13px; }
+
+/* bars */
+.hbar-row { display: grid; grid-template-columns: minmax(90px, 160px) 1fr 52px; align-items: center; gap: 10px; height: 26px; border-radius: 8px; padding: 0 6px; cursor: pointer; }
 .hbar-row:hover { background: var(--hover); }
-.hbar-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
-.hbar-row .track { height: 12px; }
-.hbar-row .bar { height: 12px; background: var(--series-1); border-radius: 0 4px 4px 0; min-width: 2px; }
+.hbar-row.on { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }
+.hbar-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.hbar-row .bar { height: 10px; background: var(--series-1); border-radius: 0 4px 4px 0; min-width: 2px; transition: width .5s; }
 .hbar-row .n { text-align: right; font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--text-secondary); }
-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-th { text-align: left; color: var(--text-secondary); font-weight: 500; border-bottom: 1px solid var(--axis); padding: 6px 8px; }
-td { border-bottom: 1px solid var(--grid); padding: 6px 8px; vertical-align: top; }
+.stack { display: flex; height: 36px; border-radius: 10px; overflow: hidden; gap: 2px; }
+.stack div { height: 100%; transition: flex-grow .5s; min-width: 2px; cursor: default; }
+.stack div:first-child { border-radius: 4px 0 0 4px; } .stack div:last-child { border-radius: 0 4px 4px 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12.5px; color: var(--text-secondary); margin-top: 12px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.legend b { color: var(--text-primary); font-weight: 600; margin-left: 4px; font-variant-numeric: tabular-nums; }
+svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.dot { fill: var(--series-1); fill-opacity: .55; stroke: var(--surface-1); stroke-width: .8; cursor: pointer; }
+.dot:hover { fill-opacity: 1; stroke: var(--text-primary); }
+.cell { stroke: var(--surface-1); stroke-width: 2; }
+
+/* tables */
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--text-secondary); font-weight: 500; border-bottom: 1px solid var(--axis); padding: 8px; position: sticky; top: 0; background: var(--surface-1); }
+td { border-bottom: 1px solid var(--grid); padding: 8px; vertical-align: top; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-.scroll { max-height: 420px; overflow: auto; }
-details summary { cursor: pointer; color: var(--text-secondary); font-size: 12.5px; margin-top: 6px; }
+.pill { display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); white-space: nowrap; }
+.pill.hot { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.scroll { max-height: 460px; overflow: auto; }
+details summary { cursor: pointer; color: var(--text-secondary); font-size: 12.5px; margin-top: 8px; }
 #tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border);
-  border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); display: none; z-index: 10; max-width: 260px; }
-#tip b { display: block; margin-bottom: 2px; }
-footer { color: var(--text-secondary); font-size: 12.5px; margin-top: 28px; line-height: 1.6; }
+  border-radius: 10px; padding: 9px 11px; font-size: 12.5px; box-shadow: 0 8px 28px rgba(0,0,0,.18); display: none; z-index: 20; max-width: 280px; }
+#tip b { display: block; margin-bottom: 3px; }
+#tip .muted { color: var(--text-secondary); }
+footer { color: var(--text-secondary); font-size: 13px; margin-top: 44px; line-height: 1.7; max-width: 860px; }
 .empty { color: var(--text-secondary); padding: 24px 0; text-align: center; }
-@media (max-width: 860px) { .kpis { grid-template-columns: 1fr 1fr; } .grid2 { grid-template-columns: 1fr; } }
+.reveal { opacity: 0; transform: translateY(14px); transition: opacity .6s, transform .6s; }
+.reveal.in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .reveal { opacity: 1; transform: none; }
+}
+@media (max-width: 920px) {
+  .hero, .grid2, .grid3 { grid-template-columns: 1fr; } .grid4 { grid-template-columns: 1fr 1fr; } .span2 { grid-column: auto; }
+  .hero { padding-top: 32px; }
+  .mapcard .maphead { position: static; flex-direction: column; padding: 18px 20px 0; }
+  .mapcard .maphead > div:last-child { justify-content: flex-start !important; }
+}
 </style>
 </head>
 <body class="viz-root">
 <main>
-  <header>
-    <h1>Turned away</h1>
-    <p>What food the EU refuses at its borders, from where, and why. Built from the EU's Rapid Alert System for Food and Feed (RASFF).</p>
-    <p class="meta" id="meta">Loading…</p>
-  </header>
-
-  <div class="filters" role="group" aria-label="Filters">
-    <div class="seg" id="view" role="group" aria-label="Notification type">
-      <button data-v="border" aria-pressed="true">Border rejections</button>
-      <button data-v="all" aria-pressed="false">All notifications</button>
+  <section class="hero">
+    <div>
+      <div class="eyebrow"><span class="live-dot" aria-hidden="true"></span><span id="eyebrow">Live · EU food safety alerts</span></div>
+      <h1><span class="big" id="heroN">–</span><span class="unit" id="heroUnit">food shipments turned away at the EU border</span></h1>
+      <p class="lede" id="lede">Loading the latest data…</p>
     </div>
-    <div class="seg" id="period" role="group" aria-label="Period">
-      <button data-v="12" aria-pressed="false">Last 12 months</button>
+    <div class="ticker" aria-live="polite">
+      <div class="head"><span>Latest stopped</span><span id="tickPos"></span></div>
+      <div class="item" id="tickItem"></div>
+      <div class="bar" id="tickBar"></div>
+    </div>
+  </section>
+
+  <div class="controls" role="group" aria-label="Filters">
+    <div class="seg" id="view" aria-label="Notification type">
+      <button data-v="border" aria-pressed="true">Border rejections</button>
+      <button data-v="all" aria-pressed="false">All alerts</button>
+    </div>
+    <div class="seg" id="period" aria-label="Period">
+      <button data-v="3" aria-pressed="false">3 months</button>
+      <button data-v="12" aria-pressed="false">12 months</button>
       <button data-v="all" aria-pressed="true">All time</button>
     </div>
-    <label>Origin region
-      <select id="region"><option value="">Anywhere</option><option value="__africa">Africa</option></select>
-    </label>
+    <select id="region" aria-label="Origin region"><option value="">From anywhere</option><option value="__africa">From Africa</option></select>
+    <div class="chips" id="chips"></div>
   </div>
 
-  <section class="kpis" aria-label="Headline figures">
-    <div class="card kpi"><div class="label" id="k1l">Border rejections</div><div class="value" id="k1">–</div><div class="sub" id="k1s"></div></div>
-    <div class="card kpi"><div class="label">Origin countries</div><div class="value" id="k2">–</div><div class="sub" id="k2s"></div></div>
-    <div class="card kpi"><div class="label">Top origin</div><div class="value" id="k3">–</div><div class="sub" id="k3s"></div></div>
-    <div class="card kpi"><div class="label">Median lab result vs. legal limit</div><div class="value" id="k4">–</div><div class="sub" id="k4s"></div></div>
+  <section class="card mapcard">
+    <div class="maphead">
+      <div>
+        <h2 style="font-size:16px;margin:0">Where it comes from, and where it was stopped</h2>
+        <div class="desc" style="margin:2px 0 0">Click a country to filter everything below.</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end">
+        <div class="maplegend"><span>Fewer</span><span class="ramp"></span><span>More</span><span class="rt" style="margin-left:8px"></span><span>route to the border post</span></div>
+        <label class="toggle"><input type="checkbox" id="routes" checked> Routes</label>
+      </div>
+    </div>
+    <svg id="map" role="img" aria-label="World map of origin countries"></svg>
   </section>
 
-  <section class="card">
-    <h2 id="tTitle">Per month</h2>
-    <p class="desc" id="tDesc">By the date the European Commission validated them. Faded bars are months the data only partly covers.</p>
-    <div class="legend" id="tLegend"></div>
-    <div id="trend"></div>
-    <details><summary>Show as table</summary><div class="scroll" id="trendTable"></div></details>
+  <section class="grid4" style="margin-top:14px" aria-label="Headline figures">
+    <div class="card kpi"><div class="label">Judged a serious risk</div><div class="value" id="kSerious">–</div><div class="meter"><i id="kSeriousM"></i></div><div class="sub" id="kSeriousS"></div></div>
+    <div class="card kpi"><div class="label">Median lab result vs. legal limit</div><div class="value" id="kX">–</div><div class="sub" id="kXs"></div></div>
+    <div class="card kpi"><div class="label">Busiest border post</div><div class="value" id="kPost">–</div><div class="sub" id="kPosts"></div></div>
+    <div class="card kpi"><div class="label">Countries of origin</div><div class="value" id="kOrig">–</div><div class="sub" id="kOrigs"></div></div>
   </section>
 
-  <div class="grid2">
-    <section class="card"><h2>Where it comes from</h2><p class="desc">Top origin countries. A product with several origins counts once for each.</p><div id="origins"></div></section>
-    <section class="card"><h2>Why it was stopped</h2><p class="desc">Main hazard per notification: the finding furthest over its legal limit.</p><div id="hazards"></div></section>
-    <section class="card"><h2>What it is</h2><p class="desc">Product category.</p><div id="categories"></div></section>
-    <section class="card"><h2>Most common substances</h2><p class="desc">Main substance per notification, with the median lab result as a multiple of the legal limit.</p><div class="scroll" id="substances"></div></section>
-  </div>
+  <div class="section-title reveal"><h2>Stories in the data</h2><span>Recomputed for whatever you filter</span></div>
+  <section class="grid4 reveal" id="insights"></section>
 
-  <section class="card" style="margin-top:12px">
-    <h2>Latest notifications</h2>
-    <p class="desc">The 50 most recent in the current filter. The reference links to the record on RASFF Window.</p>
+  <div class="section-title reveal"><h2>What happens to it</h2><span>The most final action authorities report</span></div>
+  <section class="card reveal">
+    <div class="stack" id="fate"></div>
+    <div class="legend" id="fateLegend"></div>
+  </section>
+
+  <div class="section-title reveal"><h2>Why it was stopped</h2><span>The finding furthest over its legal limit decides</span></div>
+  <section class="grid2 reveal">
+    <div class="card"><h2>Hazards</h2><p class="desc">Click one to filter.</p><div id="hazards"></div></div>
+    <div class="card"><h2>How far over the limit</h2><p class="desc">Every dot is one notification with a measured value. Log scale: 10× is ten times the legal maximum.</p><div id="strip"></div></div>
+  </section>
+
+  <div class="section-title reveal"><h2>When</h2><span>Each square is a day</span></div>
+  <section class="card reveal"><div id="calendar" style="overflow-x:auto"></div><details><summary>Show months as a table</summary><div class="scroll" id="monthTable"></div></details></section>
+
+  <div class="section-title reveal"><h2>What, and who catches it</h2></div>
+  <section class="grid2 reveal">
+    <div class="card"><h2>Product × hazard</h2><p class="desc">Darker means more notifications.</p><div id="matrix" style="overflow-x:auto"></div></div>
+    <div class="card"><h2>Border posts</h2><p class="desc">The EU country that raised the alert. Click one to filter.</p><div id="posts"></div></div>
+    <div class="card"><h2>Product categories</h2><p class="desc">Click one to filter.</p><div id="categories"></div></div>
+    <div class="card"><h2>Most common substances</h2><p class="desc">With the median result as a multiple of the legal limit.</p><div class="scroll" id="substances" style="max-height:330px"></div></div>
+  </section>
+
+  <div class="section-title reveal"><h2>Every notification</h2><span id="listCount"></span></div>
+  <section class="card reveal">
+    <input type="search" id="q" placeholder="Search product, country, substance…" style="width:100%;max-width:420px;margin-bottom:12px" aria-label="Search notifications">
     <div class="scroll" id="latest"></div>
   </section>
 
   <footer id="footer"></footer>
 </main>
 <div id="tip" role="tooltip"></div>
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
 <script>
-const CLASS_ORDER = ["border rejection notification", "alert notification",
-  "information notification for attention", "information notification for follow-up"];
-const CLASS_LABEL = {"border rejection notification": "Border rejection", "alert notification": "Alert",
-  "information notification for attention": "Information (attention)",
-  "information notification for follow-up": "Information (follow-up)"};
-const SERIES = ["--series-1", "--series-2", "--series-3", "--series-4"];
-const state = { view: "border", period: "all", region: "" };
-let D, ROWS, MAXDATE, MINDATE;
+const BORDER = "border rejection notification";
+const FATES = [ // order = categorical slot order; folded so the bar stays readable
+  ["destroyed", "Destroyed", ["destroyed"]],
+  ["sent back", "Sent back", ["sent back"]],
+  ["sent back or destroyed", "Sent back or destroyed", ["sent back or destroyed"]],
+  ["detained", "Detained", ["detained"]],
+  ["pulled", "Pulled from shops", ["recalled from consumers", "withdrawn from sale"]],
+  ["other", "Treated, relabelled or other", ["treated or relabelled", "other or none"]],
+];
+const SERIES = ["--series-1", "--series-2", "--series-3", "--series-4", "--series-5", "--series-6"];
+const FILTER_LABEL = { iso: "From", notifier: "Stopped by", hazard: "Hazard", cat: "Product" };
+const state = { view: "border", period: "all", region: "", f: {}, q: "", routes: true };
+let D, ROWS, MAXDATE, MINDATE, NUM;
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const fmt = n => n.toLocaleString("en-GB");
-const fx = x => x == null ? "–" : (x < 10 ? x.toFixed(1) : fmt(Math.round(x))) + "×";
+const fmt = n => Math.round(n).toLocaleString("en-GB");
+const fx = x => x == null ? "–" : (x < 10 ? x.toFixed(1) : fmt(x)) + "×";
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
-const css = v => getComputedStyle(document.body).getPropertyValue(v).trim();
+const pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "–";
+const cssv = v => getComputedStyle(document.body).getPropertyValue(v).trim();
 const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const dayFmt = d => new Date(d + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const tip = $("tip");
 function showTip(e, html) { tip.innerHTML = html; tip.style.display = "block";
   const w = tip.offsetWidth, h = tip.offsetHeight;
-  tip.style.left = Math.min(e.clientX + 14, innerWidth - w - 8) + "px";
-  tip.style.top = Math.max(8, e.clientY - h - 12) + "px"; }
+  let x = e.clientX + 16, y = e.clientY - h - 14;
+  if (x + w > innerWidth - 8) x = e.clientX - w - 16;
+  if (y < 8) y = e.clientY + 18;
+  tip.style.left = x + "px"; tip.style.top = y + "px"; }
 function hideTip() { tip.style.display = "none"; }
+function hoverable(el, html) { el.addEventListener("mousemove", e => showTip(e, typeof html === "function" ? html() : html)); el.addEventListener("mouseleave", hideTip); }
 
-fetch("data.json").then(r => r.json()).then(d => {
-  D = d;
-  const L = d.lookups;
-  ROWS = d.rows.map(r => ({ id: r[0], ref: r[1], date: r[2], month: r[2].slice(0, 7),
-    cls: L.classification[r[3]], origin: L.origin_country[r[4]], iso: L.origin_iso[r[5]],
-    region: L.african_region[r[6]], cat: L.product_category[r[7]], hazard: L.hazard[r[8]],
-    sub: L.substance[r[9]], x: r[10], product: r[11] }));
+Promise.all([
+  fetch("data.json").then(r => r.json()),
+  fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json").then(r => r.json()).catch(() => null),
+]).then(([d, world]) => {
+  D = d; NUM = d.iso_numeric;
+  const L = d.lookups, C = Object.keys(L);
+  ROWS = d.rows.map(r => { const o = { id: r[0], ref: r[1], date: r[2], x: r[15], product: r[16] };
+    C.forEach((k, i) => o[k] = L[k][r[3 + i]]); o.month = o.date.slice(0, 7); return o; });
   MAXDATE = ROWS.reduce((m, r) => r.date > m ? r.date : m, "");
-  const minDate = MINDATE = ROWS.reduce((m, r) => r.date < m ? r.date : m, "9999");
-  $("meta").textContent = `${fmt(d.n_notifications)} notifications from ${minDate} to ${MAXDATE}. ` +
-    `Data refreshed ${d.generated_at.slice(0, 10)}; updates daily.`;
-  const sel = $("region");
-  L.african_region.filter(Boolean).sort().forEach(r => sel.add(new Option(`Africa: ${r}`, r)));
-  wire(); render(); footer();
-}).catch(err => { $("meta").textContent = "Could not load data.json: " + err; });
+  MINDATE = ROWS.reduce((m, r) => r.date < m ? r.date : m, "9999");
+  L.african_region.filter(Boolean).sort().forEach(r => $("region").add(new Option(`From ${r}`, r)));
+  if (world) initMap(world); else $("map").outerHTML = '<div class="empty" style="padding:80px">The world map could not load.</div>';
+  wire(); render(); footer(); reveal();
+}).catch(err => { $("lede").textContent = "Could not load the data: " + err; });
 
 function wire() {
-  for (const [id, key] of [["view", "view"], ["period", "period"]]) {
-    $(id).addEventListener("click", e => {
+  for (const key of ["view", "period"]) {
+    $(key).addEventListener("click", e => {
       const b = e.target.closest("button"); if (!b) return;
       state[key] = b.dataset.v;
-      $(id).querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+      $(key).querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
       render();
     });
   }
   $("region").addEventListener("change", e => { state.region = e.target.value; render(); });
-  addEventListener("resize", () => { clearTimeout(wire.t); wire.t = setTimeout(render, 150); });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+  $("routes").addEventListener("change", e => { state.routes = e.target.checked; render(); });
+  $("q").addEventListener("input", e => { state.q = e.target.value.trim().toLowerCase(); latest(cur.rows); });
+  let t; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => { if (MAP) initMap(MAP.world); render(); }, 200); });
 }
 
+function toggleFilter(key, value) {
+  if (state.f[key] === value) delete state.f[key]; else state.f[key] = value;
+  render();
+}
+
+function reveal() {
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: .08 });
+  document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+}
+
+function inPeriod(date) {
+  if (state.period === "all") return true;
+  const d = new Date(MAXDATE); d.setMonth(d.getMonth() - +state.period);
+  return date > d.toISOString().slice(0, 10);
+}
+
+// rows = one per (notification, origin); notifs = one per notification
+let cur = { rows: [], notifs: [] };
 function filtered() {
-  let from = "";
-  if (state.period === "12") { const d = new Date(MAXDATE); d.setMonth(d.getMonth() - 12); from = d.toISOString().slice(0, 10); }
-  return ROWS.filter(r => (state.view === "all" || r.cls === "border rejection notification")
-    && r.date > from
-    && (!state.region || (state.region === "__africa" ? r.region : r.region === state.region)));
+  const f = state.f;
+  const rows = ROWS.filter(r => (state.view === "all" || r.classification === BORDER) && inPeriod(r.date)
+    && (!state.region || (state.region === "__africa" ? r.african_region : r.african_region === state.region))
+    && (!f.notifier || r.notifying_country === f.notifier) && (!f.hazard || r.hazard === f.hazard)
+    && (!f.cat || r.product_category === f.cat));
+  const byIso = f.iso ? rows.filter(r => r.origin_iso === f.iso) : rows;
+  const ids = new Set(byIso.map(r => r.id));
+  const keep = f.iso ? rows.filter(r => ids.has(r.id) && r.origin_iso === f.iso) : rows;
+  const seen = new Map(); keep.forEach(r => { if (!seen.has(r.id)) seen.set(r.id, r); });
+  return { rows: keep, all: rows, notifs: [...seen.values()] };
 }
 
-// one entry per notification: its first origin row carries the notification-level fields
-function byNotification(rows) { const m = new Map(); rows.forEach(r => { if (!m.has(r.id)) m.set(r.id, r); }); return [...m.values()]; }
-function countBy(rows, key) { const m = new Map(); rows.forEach(r => m.set(r[key], (m.get(r[key]) || 0) + 1));
+function countBy(list, key) { const m = new Map(); list.forEach(r => m.set(r[key], (m.get(r[key]) || 0) + 1));
   return [...m.entries()].sort((a, b) => b[1] - a[1]); }
 </script>
 <script>
 function render() {
-  const rows = filtered(), notifs = byNotification(rows);
-  const noun = state.view === "border" ? "Border rejections" : "Notifications";
-  $("k1l").textContent = noun;
-  $("k1").textContent = fmt(notifs.length);
-  $("k1s").textContent = state.period === "12" ? "last 12 months of data" : "all data loaded so far";
-  const origins = countBy(rows, "origin");
-  $("k2").textContent = fmt(origins.length);
-  $("k2s").textContent = origins.length ? `top 5 make up ${Math.round(100 * origins.slice(0, 5).reduce((s, o) => s + o[1], 0) / rows.length)}%` : "";
-  $("k3").textContent = origins[0] ? origins[0][0] : "–";
-  $("k3s").textContent = origins[0] ? `${fmt(origins[0][1])} (${Math.round(100 * origins[0][1] / rows.length)}%)` : "";
-  const xs = notifs.map(n => n.x).filter(x => x != null);
-  const med = median(xs);
-  $("k4").textContent = fx(med);
-  $("k4s").textContent = `over the limit; ${fmt(xs.length)} of ${fmt(notifs.length)} have a measured value to compare`;
-
-  trend(notifs, noun);
-  hbars("origins", origins.slice(0, 12), rows.length, "of origin rows");
-  hbars("hazards", countBy(notifs, "hazard").slice(0, 10).map(([k, v]) => [cap(k), v]), notifs.length, "of notifications");
-  hbars("categories", countBy(notifs, "cat").slice(0, 10).map(([k, v]) => [cap(k), v]), notifs.length, "of notifications");
-  substances(notifs);
-  latest(rows);
+  cur = filtered();
+  hero(); chips(); kpis(); updateMap(); insights(); fate();
+  hbars("hazards", countBy(cur.notifs, "hazard").slice(0, 10), cur.notifs.length, "hazard");
+  strip(); calendar(); matrix();
+  hbars("posts", countBy(cur.notifs.filter(n => n.notifying_country), "notifying_country").slice(0, 12), cur.notifs.length, "notifier");
+  hbars("categories", countBy(cur.notifs, "product_category").slice(0, 10), cur.notifs.length, "cat");
+  substances(); latest(cur.rows);
 }
 
-function hbars(id, entries, total, ofWhat) {
+let heroShown = 0;
+function hero() {
+  const n = cur.notifs.length, el = $("heroN"), from = heroShown, t0 = performance.now();
+  heroShown = n;
+  const step = t => { const p = reduceMotion ? 1 : Math.min(1, (t - t0) / 900), e = 1 - Math.pow(1 - p, 3);
+    el.textContent = fmt(from + (n - from) * e); if (p < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+  const border = state.view === "border";
+  $("heroUnit").textContent = border ? (n === 1 ? "food shipment turned away at the EU border" : "food shipments turned away at the EU border")
+                                     : "food and feed safety alerts raised in Europe";
+  $("eyebrow").textContent = `Live · updated ${dayFmt(D.generated_at.slice(0, 10))}`;
+  if (!n) { $("lede").textContent = "Nothing matches these filters."; ticker([]); return; }
+  const dates = cur.notifs.map(r => r.date).sort();
+  const spanH = (new Date(dates[dates.length - 1]) - new Date(dates[0])) / 36e5 + 24;
+  const every = spanH / n;
+  const rate = every < 1 ? `${Math.max(1, Math.round(every * 60))} minutes` : every < 48 ? `${every < 10 ? every.toFixed(1) : Math.round(every)} hours` : `${Math.round(every / 24)} days`;
+  const o = countBy(cur.rows, "origin_country")[0], h = countBy(cur.notifs, "hazard")[0];
+  const c = countBy(cur.notifs, "product_category")[0], pst = countBy(cur.notifs.filter(r => r.notifying_country), "notifying_country")[0];
+  $("lede").innerHTML = `Since ${dayFmt(dates[0])}, that is <b>one every ${rate}</b>. ` + (state.f.iso
+    ? `Mostly <b>${esc(c[0])}</b>, most often for <b>${esc(h[0])}</b>${pst ? `, and most often stopped by <b>${esc(pst[0])}</b>` : ""}.`
+    : `<b>${esc(o[0])}</b> is the biggest source (${pct(o[1], cur.rows.length)}), and <b>${esc(h[0])}</b> the most common reason.`);
+  ticker(cur.notifs.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id).slice(0, 12));
+}
+
+let tickTimer;
+function ticker(list) {
+  clearInterval(tickTimer);
+  const item = $("tickItem"), bar = $("tickBar");
+  if (!list.length) { item.innerHTML = '<div class="why">Nothing to show.</div>'; $("tickPos").textContent = ""; return; }
+  let i = 0;
+  const show = () => {
+    const r = list[i];
+    const origins = cur.rows.filter(x => x.id === r.id).map(x => x.origin_country);
+    const why = r.substance ? `${esc(cap(r.substance))}${r.x != null ? ` at <b>${fx(r.x)}</b> the legal limit` : ""}` : esc(cap(r.hazard));
+    item.classList.add("out");
+    setTimeout(() => {
+      item.innerHTML = `<div class="date">${dayFmt(r.date)} · <a href="https://webgate.ec.europa.eu/rasff-window/screen/notification/${r.id}" target="_blank" rel="noopener">${esc(r.ref)}</a></div>
+        <div class="what">${esc(cap(r.product) || "Unnamed product")} from ${esc([...new Set(origins)].join(" & "))}</div>
+        <div class="why">${why}${r.notifying_country ? ` · stopped by ${esc(r.notifying_country)}` : ""}${r.fate && !["other or none"].includes(r.fate) ? ` · ${esc(r.fate)}` : ""}</div>`;
+      item.classList.remove("out");
+    }, reduceMotion ? 0 : 250);
+    $("tickPos").textContent = `${i + 1} / ${list.length}`;
+    bar.classList.remove("run"); void bar.offsetWidth; if (!reduceMotion) bar.classList.add("run");
+    i = (i + 1) % list.length;
+  };
+  show(); tickTimer = setInterval(show, 5000);
+}
+
+function chips() {
+  $("chips").innerHTML = Object.entries(state.f).map(([k, v]) => {
+    const label = k === "iso" ? (ROWS.find(r => r.origin_iso === v) || {}).origin_country || v : cap(v);
+    return `<span class="chip">${FILTER_LABEL[k]}: ${esc(label)}<button data-k="${k}" aria-label="Remove filter">×</button></span>`; }).join("");
+  $("chips").querySelectorAll("button").forEach(b => b.onclick = () => { delete state.f[b.dataset.k]; render(); });
+}
+
+function kpis() {
+  const n = cur.notifs.length;
+  const serious = cur.notifs.filter(r => r.risk === "serious").length;
+  $("kSerious").textContent = pct(serious, n);
+  $("kSeriousM").style.width = n ? (100 * serious / n) + "%" : 0;
+  $("kSeriousS").textContent = `${fmt(serious)} of ${fmt(n)}, by the notifying authority`;
+  const xs = cur.notifs.map(r => r.x).filter(x => x != null);
+  $("kX").textContent = fx(median(xs));
+  $("kXs").textContent = `over the limit · ${fmt(xs.length)} with a measured value`;
+  const post = countBy(cur.notifs.filter(r => r.notifying_country), "notifying_country")[0];
+  $("kPost").textContent = post ? post[0] : "–";
+  $("kPosts").textContent = post ? `raised ${fmt(post[1])} (${pct(post[1], n)})` : "";
+  const orig = countBy(cur.rows, "origin_country");
+  $("kOrig").textContent = fmt(orig.length);
+  $("kOrigs").textContent = orig.length > 4 ? `top 5 make up ${pct(orig.slice(0, 5).reduce((s, o) => s + o[1], 0), cur.rows.length)}` : "";
+}
+</script>
+<script>
+let MAP = null;
+function mainCentroid(f) {
+  // France, Norway, the US…: use the biggest landmass, not the average of all territories
+  if (f.geometry.type !== "MultiPolygon") return d3.geoCentroid(f);
+  let best = null, area = -1;
+  for (const coords of f.geometry.coordinates) {
+    const p = { type: "Polygon", coordinates: coords }, a = d3.geoArea(p);
+    if (a > area) { area = a; best = p; } }
+  return d3.geoCentroid(best);
+}
+
+function initMap(world) {
+  const svg = d3.select("#map"), W = $("map").clientWidth || 1200;
+  const H = Math.max(260, Math.round(W * (innerWidth <= 920 ? 0.52 : 0.5)));
+  svg.attr("viewBox", `0 0 ${W} ${H}`).attr("height", H).selectAll("*").remove();
+  const feats = topojson.feature(world, world.objects.countries).features.filter(f => f.id !== "010");
+  const proj = d3.geoNaturalEarth1().fitExtent([[8, innerWidth <= 920 ? 8 : 70], [W - 8, H - 8]], { type: "FeatureCollection", features: feats });
+  const path = d3.geoPath(proj);
+  const pos = {};
+  feats.forEach(f => { if (f.id) pos[String(f.id).padStart(3, "0")] = proj(mainCentroid(f)); });
+  const gC = svg.append("g"), gR = svg.append("g"), gP = svg.append("g");
+  const countries = gC.selectAll("path").data(feats).join("path").attr("class", "country").attr("d", path)
+    .attr("fill", "var(--land)");
+  MAP = { world, svg, proj, pos, countries, gR, gP, W, H };
+}
+
+function isoOf(numeric) { return Object.keys(NUM).find(k => NUM[k] === numeric && k !== "XI"); }
+
+function updateMap() {
+  if (!MAP) return;
+  // shade by all origins in the filter (ignoring the map's own selection, so context stays visible)
+  const counts = new Map(); cur.all.forEach(r => { const n = NUM[r.origin_iso]; if (n) counts.set(n, (counts.get(n) || 0) + 1); });
+  const max = d3.max([...counts.values()]) || 1;
+  const color = d3.scaleSequentialLog([1, Math.max(2, max)], d3.interpolateLab(cssv("--seq-0"), cssv("--seq-1")));
+  const sel = state.f.iso ? NUM[state.f.iso] : null;
+  const byOrigin = d3.group(cur.all, r => NUM[r.origin_iso]);
+  MAP.countries
+    .classed("sel", f => String(f.id).padStart(3, "0") === sel)
+    .attr("fill", f => { const c = counts.get(String(f.id).padStart(3, "0")); return c ? color(c) : "var(--land)"; })
+    .on("mousemove", (e, f) => {
+      const id = String(f.id).padStart(3, "0"), rs = byOrigin.get(id) || [], c = rs.length;
+      const name = rs[0] ? rs[0].origin_country : (f.properties && f.properties.name) || "";
+      if (!c) return showTip(e, `<b>${esc(name)}</b><span class="muted">None in this filter</span>`);
+      const hz = countBy(rs, "hazard")[0], pr = countBy(rs, "product_category")[0];
+      showTip(e, `<b>${esc(name)}</b>${fmt(c)} · ${pct(c, cur.all.length)} of the total<br><span class="muted">Mostly ${esc(pr[0])}, for ${esc(hz[0])}</span>`);
+    })
+    .on("mouseleave", hideTip)
+    .on("click", (e, f) => { const iso = isoOf(String(f.id).padStart(3, "0")); if (iso && counts.get(NUM[iso])) toggleFilter("iso", iso); });
+
+  // routes: origin -> the EU country that raised the alert
+  const pairs = new Map(), posts = new Map();
+  if (state.routes) cur.rows.forEach(r => {
+    const a = MAP.pos[NUM[r.origin_iso]], b = MAP.pos[NUM[r.notifying_iso]];
+    if (!a || !b || r.origin_iso === r.notifying_iso) return;
+    const k = r.origin_iso + ">" + r.notifying_iso;
+    const p = pairs.get(k) || { a, b, n: 0, from: r.origin_country, to: r.notifying_country }; p.n++; pairs.set(k, p);
+    const q = posts.get(r.notifying_iso) || { b, n: 0, name: r.notifying_country }; q.n++; posts.set(r.notifying_iso, q);
+  });
+  const top = [...pairs.values()].sort((x, y) => y.n - x.n).slice(0, state.f.iso ? 30 : 45);
+  const wmax = d3.max(top, p => p.n) || 1, w = d3.scaleSqrt([1, wmax], [0.8, 4.5]);
+  // every route bows north, like a flight path into Europe
+  const arc = ({ a, b }) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]), bend = Math.min(0.3 * d, 120);
+    return `M${a[0]},${a[1]} Q${(a[0] + b[0]) / 2},${Math.min(a[1], b[1]) - bend} ${b[0]},${b[1]}`; };
+  MAP.gR.selectAll("path").data(top, p => p.from + p.to).join("path").attr("class", "route")
+    .attr("d", arc).attr("stroke-width", p => w(p.n)).style("animation-duration", p => (2.4 - Math.min(1.4, w(p.n) / 4)) + "s");
+  const pmax = d3.max([...posts.values()], p => p.n) || 1, r = d3.scaleSqrt([1, pmax], [2.5, 9]);
+  MAP.gP.selectAll("circle").data([...posts.values()], p => p.name).join("circle").attr("class", "post")
+    .attr("cx", p => p.b[0]).attr("cy", p => p.b[1]).attr("r", p => r(p.n))
+    .on("mousemove", (e, p) => showTip(e, `<b>${esc(p.name)}</b>stopped ${fmt(p.n)} in this filter`)).on("mouseleave", hideTip)
+    .on("click", (e, p) => toggleFilter("notifier", p.name));
+}
+</script>
+<script>
+function insights() {
+  const N = cur.notifs, R = cur.rows, cards = [];
+  if (!N.length) { $("insights").innerHTML = ""; return; }
+  // 1. the story that keeps repeating
+  const trip = new Map();
+  R.filter(r => r.substance).forEach(r => { const k = `${r.substance}|${r.product_category}|${r.origin_country}`;
+    const e = trip.get(k) || { n: 0, last: "" }; e.n++; if (r.date > e.last) e.last = r.date; trip.set(k, e); });
+  const t = [...trip.entries()].sort((a, b) => b[1].n - a[1].n)[0];
+  if (t) { const [s, c, o] = t[0].split("|");
+    cards.push(["Keeps happening", `${cap(s)} in ${c} from ${o}`, `${fmt(t[1].n)} times, ${pct(t[1].n, R.length)} of everything in view. Last seen ${dayFmt(t[1].last)}.`]); }
+  // 2. the most extreme lab result (suspect unit typos are already excluded upstream)
+  const ex = N.filter(r => r.x != null).sort((a, b) => b.x - a.x)[0];
+  if (ex) cards.push(["Most extreme result", `${fx(ex.x)} the legal limit`,
+    `${esc(cap(ex.substance || ex.hazard))} in ${esc(ex.product || ex.product_category)} from ${esc(ex.origin_country)}, ${dayFmt(ex.date)}${ex.notifying_country ? `, stopped by ${esc(ex.notifying_country)}` : ""}.`]);
+  // 3. who is rising: last 90 days vs the 90 before
+  const end = new Date(MAXDATE), d90 = new Date(end - 90 * 864e5).toISOString().slice(0, 10), d180 = new Date(end - 180 * 864e5).toISOString().slice(0, 10);
+  const recent = countBy(R.filter(r => r.date > d90), "origin_country"), prev = new Map(countBy(R.filter(r => r.date > d180 && r.date <= d90), "origin_country"));
+  const rise = recent.filter(([k, v]) => v >= 10 && prev.get(k) >= 5).map(([k, v]) => [k, v, prev.get(k), v / prev.get(k)]).sort((a, b) => b[3] - a[3])[0];
+  if (rise && rise[3] > 1.15) cards.push(["On the rise", `${rise[0]}, up ${Math.round(100 * (rise[3] - 1))}%`, `${fmt(rise[1])} in the last 3 months against ${fmt(rise[2])} in the 3 before.`]);
+  else { const m = countBy(N, "month")[0]; cards.push(["Busiest month", new Date(m[0] + "-01").toLocaleDateString("en-GB", { month: "long", year: "numeric" }), `${fmt(m[1])} notifications in that month.`]); }
+  // 4. where it ends up
+  const gone = N.filter(r => ["destroyed", "sent back", "sent back or destroyed"].includes(r.fate)).length;
+  const pulled = N.filter(r => ["recalled from consumers", "withdrawn from sale"].includes(r.fate)).length;
+  if (state.view === "border") cards.push(["Never reaches a shop", `${pct(gone, N.length)} destroyed or sent back`, `${fmt(gone)} shipments. Another ${fmt(N.filter(r => r.fate === "detained").length)} were held while authorities decided.`]);
+  else cards.push(["Already on the shelves", `${pct(pulled, N.length)} pulled from shops`, `${fmt(pulled)} products were recalled from consumers or withdrawn from sale after they had reached the market.`]);
+  $("insights").innerHTML = cards.map(([tag, h, b]) => `<div class="card insight"><div class="tag">${tag}</div><div class="headline">${esc(h)}</div><div class="body">${b}</div></div>`).join("");
+}
+
+function fate() {
+  const N = cur.notifs, groups = FATES.map(([k, label, members], i) => ({ label, i, n: N.filter(r => members.includes(r.fate)).length })).filter(g => g.n / Math.max(1, N.length) >= 0.005);
+  $("fate").innerHTML = groups.map(g => `<div style="flex-grow:${g.n};background:var(${SERIES[g.i]})" data-tip="<b>${g.label}</b>${fmt(g.n)} · ${pct(g.n, N.length)}"></div>`).join("") || '<div class="empty" style="flex:1">Nothing in this filter.</div>';
+  $("fate").querySelectorAll("[data-tip]").forEach(el => hoverable(el, el.dataset.tip));
+  $("fateLegend").innerHTML = groups.map(g => `<span><i style="background:var(${SERIES[g.i]})"></i>${g.label}<b>${pct(g.n, N.length)}</b></span>`).join("");
+}
+
+function hbars(id, entries, total, key) {
   const el = $(id);
   if (!entries.length) { el.innerHTML = '<div class="empty">Nothing in this filter.</div>'; return; }
   const max = entries[0][1];
   el.innerHTML = entries.map(([k, v]) =>
-    `<div class="hbar-row" data-tip="<b>${esc(k)}</b>${fmt(v)} · ${(100 * v / total).toFixed(1)}% ${ofWhat}">
-       <div class="name" title="${esc(k)}">${esc(k)}</div>
-       <div class="track"><div class="bar" style="width:${(100 * v / max).toFixed(2)}%"></div></div>
+    `<div class="hbar-row${state.f[key] === k ? " on" : ""}" data-k="${esc(k)}" role="button" tabindex="0" data-tip="<b>${esc(cap(k))}</b>${fmt(v)} · ${pct(v, total)} · click to ${state.f[key] === k ? "clear" : "filter"}">
+       <div class="name" title="${esc(cap(k))}">${esc(cap(k))}</div>
+       <div><div class="bar" style="width:${(100 * v / max).toFixed(2)}%"></div></div>
        <div class="n">${fmt(v)}</div></div>`).join("");
-  el.querySelectorAll(".hbar-row").forEach(r => {
-    r.onmousemove = e => showTip(e, r.dataset.tip); r.onmouseleave = hideTip; });
+  el.querySelectorAll(".hbar-row").forEach(r => { hoverable(r, r.dataset.tip);
+    r.onclick = () => toggleFilter(key, r.dataset.k);
+    r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleFilter(key, r.dataset.k); } }; });
 }
 
-function trend(notifs, noun) {
-  const el = $("trend");
-  const months = [...new Set(notifs.map(n => n.month))].sort();
-  if (!months.length) { el.innerHTML = '<div class="empty">Nothing in this filter.</div>'; $("tLegend").innerHTML = ""; $("trendTable").innerHTML = ""; return; }
-  // fill gaps so an empty month shows as zero, not as a missing bar
-  const all = []; let [y, m] = months[0].split("-").map(Number);
-  const last = months[months.length - 1];
-  while (true) { const k = `${y}-${String(m).padStart(2, "0")}`; all.push(k); if (k >= last) break; m++; if (m > 12) { m = 1; y++; } }
-  const classes = state.view === "all" ? CLASS_ORDER : ["border rejection notification"];
-  const counts = all.map(mo => classes.map(c => notifs.filter(n => n.month === mo && n.cls === c).length));
-  const totals = counts.map(c => c.reduce((a, b) => a + b, 0));
-  const max = Math.max(...totals);
-  $("tTitle").textContent = `${noun} per month`;
-  $("tLegend").innerHTML = classes.length > 1 ? classes.map((c, i) =>
-    `<span><i style="background:var(${SERIES[i]})"></i>${CLASS_LABEL[c]}</span>`).join("") : "";
+function hash(n) { n = (n ^ 61) ^ (n >>> 16); n = n + (n << 3); n = n ^ (n >>> 4); n = Math.imul(n, 0x27d4eb2d); return ((n ^ (n >>> 15)) >>> 0) / 4294967296; }
 
-  const W = el.clientWidth || 800, H = 220, P = { l: 40, r: 8, t: 8, b: 24 };
-  const iw = W - P.l - P.r, ih = H - P.t - P.b;
-  const step = Math.pow(10, Math.floor(Math.log10(max || 1)));
-  const tick = [1, 2, 5, 10].map(s => s * step).find(s => max / s <= 5);
-  const top = Math.ceil((max || 1) / tick) * tick;
-  const yv = v => P.t + ih - ih * v / top;
-  const bw = iw / all.length, gap = Math.min(2 + bw * 0.25, 10);
-  let svg = `<svg width="${W}" height="${H}" role="img" aria-label="${noun} per month">`;
-  for (let v = 0; v <= top; v += tick)
-    svg += `<line x1="${P.l}" x2="${W - P.r}" y1="${yv(v)}" y2="${yv(v)}" stroke="var(${v ? "--grid" : "--axis"})"/>
-            <text x="${P.l - 6}" y="${yv(v) + 4}" text-anchor="end">${fmt(v)}</text>`;
-  const every = Math.ceil(all.length / Math.max(1, Math.floor(iw / 56)));
-  all.forEach((mo, i) => {
-    const x = P.l + i * bw + gap / 2, w = Math.max(1, bw - gap);
-    // a month the data only partly covers (start of the backfill, the running month) is drawn faded
-    const partial = (mo === MINDATE.slice(0, 7) && !MINDATE.endsWith("-01")) || mo === D.generated_at.slice(0, 7);
-    let base = 0;
-    counts[i].forEach((v, s) => {
-      if (!v) return;
-      const y0 = yv(base), y1 = yv(base + v), isTop = s === counts[i].map((c, j) => c ? j : -1).reduce((a, b) => Math.max(a, b));
-      const h = y0 - y1 - (base ? 2 : 0), r = isTop ? Math.min(4, w / 2, h) : 0, yt = y1;
-      svg += `<path fill="var(${SERIES[s]})" opacity="${partial ? 0.4 : 1}" d="M${x},${yt + h} V${yt + r} Q${x},${yt} ${x + r},${yt} H${x + w - r} Q${x + w},${yt} ${x + w},${yt + r} V${yt + h} Z"/>`;
-      base += v;
-    });
-    if (i % every === 0) {
-      const [yy, mm] = mo.split("-");
-      svg += `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${new Date(yy, mm - 1).toLocaleString("en-GB", { month: "short" })}${mm === "01" || i === 0 ? " " + yy.slice(2) : ""}</text>`;
-    }
-    svg += `<rect class="hit" data-i="${i}" x="${P.l + i * bw}" y="${P.t}" width="${bw}" height="${ih}" fill="transparent"/>`;
-  });
-  el.innerHTML = svg + "</svg>";
-  el.querySelectorAll(".hit").forEach(h => {
-    const i = +h.dataset.i, [yy, mm] = all[i].split("-");
-    const label = new Date(yy, mm - 1).toLocaleString("en-GB", { month: "long", year: "numeric" });
-    const isPartial = (all[i] === MINDATE.slice(0, 7) && !MINDATE.endsWith("-01")) || all[i] === D.generated_at.slice(0, 7);
-    const lines = (isPartial ? "<i>Partial month in the data</i><br>" : "") + (classes.length > 1 ? classes.map((c, s) => `${CLASS_LABEL[c]}: ${fmt(counts[i][s])}`).join("<br>") + `<br>Total: ${fmt(totals[i])}` : `${fmt(totals[i])} ${noun.toLowerCase()}`);
-    h.onmousemove = e => { h.setAttribute("fill", "var(--hover)"); showTip(e, `<b>${label}</b>${lines}`); };
-    h.onmouseleave = () => { h.setAttribute("fill", "transparent"); hideTip(); };
-  });
-  $("trendTable").innerHTML = `<table><thead><tr><th>Month</th>${classes.map(c => `<th class="num">${CLASS_LABEL[c]}</th>`).join("")}${classes.length > 1 ? '<th class="num">Total</th>' : ""}</tr></thead><tbody>` +
-    all.map((mo, i) => `<tr><td>${mo}</td>${counts[i].map(v => `<td class="num">${fmt(v)}</td>`).join("")}${classes.length > 1 ? `<td class="num">${fmt(totals[i])}</td>` : ""}</tr>`).reverse().join("") + "</tbody></table>";
+function strip() {
+  const el = $("strip"), withX = cur.notifs.filter(r => r.x != null && r.x > 0);
+  if (!withX.length) { el.innerHTML = '<div class="empty">No measured values in this filter.</div>'; return; }
+  const hz = countBy(withX, "hazard").slice(0, 6).map(d => d[0]);
+  let pts = withX.filter(r => hz.includes(r.hazard));
+  const cap_ = 3000, sampled = pts.length > cap_;
+  if (sampled) pts = pts.filter(r => hash(r.id) < cap_ / pts.length);
+  const W = el.clientWidth || 520, rowH = 44, P = { l: 132, r: 14, t: 18, b: 26 }, H = P.t + rowH * hz.length + P.b;
+  const x = d3.scaleLog([0.3, 1000], [P.l, W - P.r]).clamp(true);
+  let s = `<svg width="${W}" height="${H}" role="img" aria-label="Lab results as multiples of the legal limit">`;
+  [1, 10, 100, 1000].forEach(v => s += `<line x1="${x(v)}" x2="${x(v)}" y1="${P.t - 6}" y2="${H - P.b}" stroke="var(${v === 1 ? "--axis" : "--grid"})" ${v === 1 ? 'stroke-width="1.5"' : ""}/>
+    <text x="${x(v)}" y="${H - 8}" text-anchor="${v === 1000 ? "end" : "middle"}">${v === 1 ? "limit" : v + "×"}</text>`);
+  hz.forEach((h, i) => s += `<text x="0" y="${P.t + rowH * i + rowH / 2 + 4}" style="fill:var(--text-primary);font-size:12px">${esc(cap(h).slice(0, 20))}${h.length > 20 ? "…" : ""}</text>`);
+  pts.forEach(r => { const i = hz.indexOf(r.hazard), cy = P.t + rowH * i + rowH / 2 + (hash(r.id * 7 + 3) - .5) * (rowH - 12);
+    s += `<circle class="dot" r="3.4" cx="${x(r.x).toFixed(1)}" cy="${cy.toFixed(1)}" data-id="${r.id}"/>`; });
+  el.innerHTML = s + "</svg>" + (sampled ? `<div class="desc" style="margin:4px 0 0">Showing a random ${fmt(pts.length)} of ${fmt(withX.length)} for speed.</div>` : "");
+  const byId = new Map(pts.map(r => [r.id, r]));
+  el.querySelectorAll(".dot").forEach(c => hoverable(c, () => { const r = byId.get(+c.dataset.id);
+    return `<b>${fx(r.x)} the limit</b>${esc(cap(r.substance || r.hazard))}<br>${esc(cap(r.product))} from ${esc(r.origin_country)}<br><span class="muted">${dayFmt(r.date)}</span>`; }));
 }
 </script>
 <script>
-function substances(notifs) {
+function calendar() {
+  const el = $("calendar"), N = cur.notifs;
+  const byDay = d3.rollup(N, v => v.length, r => r.date);
+  const end = new Date(MAXDATE + "T00:00:00");
+  const start = new Date(end); start.setDate(start.getDate() - 52 * 7 - ((end.getDay() + 6) % 7));
+  const days = d3.timeDays(start, d3.timeDay.offset(end, 1));
+  const max = d3.max(days, d => byDay.get(d3.timeFormat("%Y-%m-%d")(d)) || 0) || 1;
+  const color = d3.scaleSequentialSqrt([0, max], d3.interpolateLab(cssv("--seq-0"), cssv("--seq-1")));
+  const c = 13, g = 3, P = { l: 30, t: 20 }, W = P.l + 53 * (c + g) + 10, H = P.t + 7 * (c + g) + 6;
+  const f = d3.timeFormat("%Y-%m-%d");
+  let s = `<svg width="${W}" height="${H}" role="img" aria-label="Notifications per day over the last year">`;
+  ["Mon", "", "Wed", "", "Fri", "", ""].forEach((d, i) => d && (s += `<text x="0" y="${P.t + i * (c + g) + 10}">${d}</text>`));
+  let lastMonth = -1, lastWk = -9;
+  days.forEach(d => {
+    const wk = d3.timeMonday.count(d3.timeMonday.floor(start), d), dow = (d.getDay() + 6) % 7, k = f(d), v = byDay.get(k) || 0;
+    if (d.getMonth() !== lastMonth && dow === 0 && wk - lastWk >= 3) { lastMonth = d.getMonth(); lastWk = wk;
+      s += `<text x="${P.l + wk * (c + g)}" y="12">${d.toLocaleDateString("en-GB", { month: "short" })}</text>`; }
+    s += `<rect rx="3" x="${P.l + wk * (c + g)}" y="${P.t + dow * (c + g)}" width="${c}" height="${c}" fill="${v ? color(v) : "var(--surface-2)"}" data-d="${k}" data-v="${v}"/>`;
+  });
+  el.innerHTML = s + "</svg>";
+  el.querySelectorAll("rect").forEach(r => hoverable(r, () => {
+    const day = r.dataset.d, list = N.filter(n => n.date === day), top = countBy(list, "origin_country")[0];
+    return `<b>${dayFmt(day)}</b>${fmt(+r.dataset.v)} notification${r.dataset.v === "1" ? "" : "s"}${top ? `<br><span class="muted">most from ${esc(top[0])}</span>` : ""}`; }));
+  const months = countBy(N, "month").sort((a, b) => b[0].localeCompare(a[0]));
+  $("monthTable").innerHTML = `<table><thead><tr><th>Month</th><th class="num">Notifications</th></tr></thead><tbody>${months.map(([m, v]) => `<tr><td>${m}</td><td class="num">${fmt(v)}</td></tr>`).join("")}</tbody></table>`;
+}
+
+function matrix() {
+  const el = $("matrix"), N = cur.notifs;
+  const cats = countBy(N, "product_category").slice(0, 8).map(d => d[0]), hz = countBy(N, "hazard").slice(0, 6).map(d => d[0]);
+  if (!cats.length) { el.innerHTML = '<div class="empty">Nothing in this filter.</div>'; return; }
+  const m = d3.rollup(N, v => v.length, r => r.product_category, r => r.hazard);
+  const max = d3.max(cats, c => d3.max(hz, h => (m.get(c) || new Map()).get(h) || 0)) || 1;
+  const color = d3.scaleSequentialSqrt([0, max], d3.interpolateLab(cssv("--seq-0"), cssv("--seq-1")));
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  let s = `<table style="table-layout:fixed"><thead><tr><th style="width:150px"></th>${hz.map(h => `<th style="font-size:11.5px;text-align:center;white-space:normal;line-height:1.25">${esc(cap(h))}</th>`).join("")}</tr></thead><tbody>`;
+  cats.forEach(c => { s += `<tr><td style="font-size:12.5px">${esc(cap(c))}</td>`;
+    hz.forEach(h => { const v = (m.get(c) || new Map()).get(h) || 0, t = v / max;
+      const ink = v && ((dark && t > 0.45) ? "#0b0b0b" : (!dark && t > 0.45) ? "#ffffff" : "var(--text-primary)");
+      s += `<td class="num" style="text-align:center;padding:3px"><div role="button" tabindex="0" data-c="${esc(c)}" data-h="${esc(h)}" data-tip="<b>${esc(cap(c))}</b>${esc(cap(h))}: ${fmt(v)}"
+        style="border-radius:6px;padding:7px 0;cursor:pointer;background:${v ? color(v) : "var(--surface-2)"};color:${v ? ink : "var(--text-tertiary)"};font-size:12px">${v ? fmt(v) : "·"}</div></td>`; });
+    s += "</tr>"; });
+  el.innerHTML = s + "</tbody></table>";
+  el.querySelectorAll("[data-c]").forEach(d => { hoverable(d, d.dataset.tip);
+    d.onclick = () => { state.f.cat = d.dataset.c; state.f.hazard = d.dataset.h; render(); }; });
+}
+
+function substances() {
   const m = new Map();
-  notifs.filter(n => n.sub && n.sub !== "-").forEach(n => {
-    const e = m.get(n.sub) || { n: 0, xs: [], hazard: n.hazard };
-    e.n++; if (n.x != null) e.xs.push(n.x); m.set(n.sub, e); });
-  const top = [...m.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 25);
-  $("substances").innerHTML = top.length ? `<table><thead><tr><th>Substance</th><th>Hazard</th><th class="num">Count</th><th class="num">Median × limit</th></tr></thead><tbody>` +
+  cur.notifs.filter(n => n.substance).forEach(n => { const e = m.get(n.substance) || { n: 0, xs: [], hazard: n.hazard };
+    e.n++; if (n.x != null) e.xs.push(n.x); m.set(n.substance, e); });
+  const top = [...m.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 30);
+  $("substances").innerHTML = top.length ? `<table><thead><tr><th>Substance</th><th class="num">Count</th><th class="num">Median</th></tr></thead><tbody>` +
     top.map(([s, e]) => { const md = median(e.xs);
-      return `<tr><td>${esc(cap(s))}</td><td>${esc(cap(e.hazard))}</td><td class="num">${fmt(e.n)}</td><td class="num">${fx(md)}</td></tr>`; }).join("") +
+      return `<tr><td>${esc(cap(s))}<br><span class="pill">${esc(e.hazard)}</span></td><td class="num">${fmt(e.n)}</td><td class="num">${md != null && md >= 10 ? `<span class="pill hot">${fx(md)}</span>` : fx(md)}</td></tr>`; }).join("") +
     "</tbody></table>" : '<div class="empty">Nothing in this filter.</div>';
 }
 
 function latest(rows) {
   const seen = new Map();
-  rows.forEach(r => { const e = seen.get(r.id); if (e) e.origins.push(r.origin); else seen.set(r.id, { ...r, origins: [r.origin] }); });
-  const list = [...seen.values()].slice(0, 50);
-  $("latest").innerHTML = list.length ? `<table><thead><tr><th>Date</th><th>Reference</th><th>Product</th><th>Origin</th><th>Main hazard</th><th class="num">× limit</th></tr></thead><tbody>` +
-    list.map(r => `<tr><td style="white-space:nowrap">${r.date}</td>
-      <td><a href="https://webgate.ec.europa.eu/rasff-window/screen/notification/${r.id}" target="_blank" rel="noopener">${esc(r.ref)}</a></td>
+  rows.forEach(r => { const e = seen.get(r.id); if (e) e.origins.push(r.origin_country); else seen.set(r.id, { ...r, origins: [r.origin_country] }); });
+  let list = [...seen.values()];
+  if (state.q) list = list.filter(r => [r.product, r.origins.join(" "), r.substance, r.hazard, r.notifying_country, r.ref, r.product_category]
+    .join(" ").toLowerCase().includes(state.q));
+  $("listCount").textContent = `${fmt(list.length)} ${list.length === 1 ? "match" : "matches"}${list.length > 200 ? ", newest 200 shown" : ""}`;
+  $("latest").innerHTML = list.length ? `<table><thead><tr><th>Date</th><th>Product</th><th>From</th><th>Why</th><th>Stopped by</th><th>Outcome</th><th class="num">× limit</th></tr></thead><tbody>` +
+    list.slice(0, 200).map(r => `<tr><td style="white-space:nowrap"><a href="https://webgate.ec.europa.eu/rasff-window/screen/notification/${r.id}" target="_blank" rel="noopener" title="${esc(r.ref)} on RASFF Window">${r.date}</a></td>
       <td>${esc(cap(r.product))}</td><td>${esc(r.origins.join(", "))}</td>
-      <td>${esc(cap(r.sub && r.sub !== "-" ? `${r.sub} (${r.hazard})` : r.hazard))}</td>
-      <td class="num">${fx(r.x)}</td></tr>`).join("") + "</tbody></table>"
-    : '<div class="empty">Nothing in this filter.</div>';
+      <td>${esc(cap(r.substance || r.hazard))}</td><td>${esc(r.notifying_country)}</td>
+      <td><span class="pill">${esc(r.fate)}</span></td>
+      <td class="num">${r.x != null && r.x >= 10 ? `<span class="pill hot">${fx(r.x)}</span>` : fx(r.x)}</td></tr>`).join("") + "</tbody></table>"
+    : '<div class="empty">Nothing matches.</div>';
 }
 
 function footer() {
   const pq = D.parse_quality, total = pq.reduce((s, p) => s + p.findings, 0);
   const usable = pq.filter(p => p.status === "numeric" || p.status === "qualitative").reduce((s, p) => s + p.findings, 0);
   const withResult = pq.filter(p => p.status !== "empty").reduce((s, p) => s + p.findings, 0);
-  $("footer").innerHTML = `<b>How this is made.</b> A daily GitHub Actions job pulls new and updated notifications from the public
-    <a href="https://webgate.ec.europa.eu/rasff-window/screen/search">RASFF Window</a>, parses the free-text lab results
-    (decimal commas, “17.6 +/- 5.3”, “&lt;0.01”, several samples in one field, results in five languages) into numbers,
-    converts units to mg/kg and models everything in DuckDB with dbt.
-    The parser turned ${(100 * usable / withResult).toFixed(1)}% of ${fmt(withResult)} lab results into usable values (of ${fmt(total)} findings).
-    ${fmt(D.suspect_ratios.flagged)} of ${fmt(D.suspect_ratios.compared)} result-to-limit ratios were above 1,000×, which nearly always means a unit typo in the record, so they are left out of the “× limit” figures.
-    “× limit” compares the worst sample with the legal maximum; values below 1× happen when a limit applies to a sum or a different basis.
-    Personal data in the records (contact persons) is dropped before anything is stored.<br>
-    Code: <a href="https://github.com/mintyfizz/turned-away">github.com/mintyfizz/turned-away</a> · Data: European Commission, RASFF Window.`;
+  $("footer").innerHTML = `<b>How this is made.</b> Every morning a GitHub Actions job pulls new and updated notifications from the public
+    <a href="https://webgate.ec.europa.eu/rasff-window/screen/search">RASFF Window</a> of the European Commission, parses the free-text lab results
+    (decimal commas, “17.6 +/- 5.3”, “&lt;0.01”, several samples in one field, results in five languages), converts every unit to mg/kg,
+    and models it all in DuckDB with dbt. ${fmt(D.n_notifications)} notifications are loaded; the parser turned ${pct(usable, withResult)} of ${fmt(withResult)} lab results into usable values.
+    ${fmt(D.suspect_ratios.flagged)} of ${fmt(D.suspect_ratios.compared)} result-to-limit ratios were above 1,000×, nearly always a unit typo in the record, so they are left out.
+    “Stopped by” is the country that raised the notification; routes on the map run from the origin to that country.
+    A notification reports a risk found by an authority; it is not proof that a product harmed anyone, and countries that test more report more.
+    Contact names in the records are dropped before anything is stored.<br>
+    Code and pipeline: <a href="https://github.com/mintyfizz/turned-away">github.com/mintyfizz/turned-away</a>`;
 }
 </script>
 </body>

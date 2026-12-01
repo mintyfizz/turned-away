@@ -56,3 +56,19 @@ models:
           - relationships:
               to: ref('stg_notifications')
               field: notification_id
+
+  - name: stg_measures
+    columns:
+      - name: fate
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ['destroyed', 'sent back', 'sent back or destroyed', 'recalled from consumers',
+                       'withdrawn from sale', 'detained', 'treated or relabelled', 'other or none']
+
+  - name: fct_notifications
+    columns:
+      - name: notification_id
+        data_tests: [unique, not_null]
+      - name: fate
+        data_tests: [not_null]

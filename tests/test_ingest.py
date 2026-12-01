@@ -74,3 +74,13 @@ def test_many_failures_abort_the_run(tmp_path, monkeypatch):
     import pytest
     with pytest.raises(RuntimeError):
         ingest.run(client=FlakyClient(bad=range(900, 1001)), full=True)
+
+
+def test_load_survives_a_truncated_raw_file(tmp_path):
+    from rasff import load
+    raw = tmp_path / "raw"; raw.mkdir()
+    good = [json.dumps({"id": i, "subject": "x"}) + "\n" for i in range(50)]
+    data = gzip.compress("".join(good).encode())
+    (raw / "details_1.jsonl.gz").write_bytes(data[: len(data) - 12])  # cut off like a killed run
+    ids = [r["id"] for r in load.iter_latest_records(raw)]
+    assert ids and ids == list(range(len(ids)))

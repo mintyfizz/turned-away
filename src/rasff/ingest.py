@@ -80,6 +80,7 @@ def run(full: bool = False, max_pages: int | None = None, per_page: int = 100,
                 state[nid] = stamp
                 fetched += 1
                 if fetched % 200 == 0:
+                    out.flush()  # records reach disk before the state says we have them
                     save_state(state)
                     log.info("fetched %s details", fetched)
                 if max_new and fetched >= max_new:

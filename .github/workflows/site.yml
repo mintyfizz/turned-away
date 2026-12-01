@@ -1,0 +1,46 @@
+name: deploy-site
+
+# Republish the dashboard from the data already cached by daily-refresh,
+# without fetching anything new. Runs when the page or its data model changes.
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "src/rasff/export.py", "src/rasff/load.py", "src/rasff/parse.py", "dbt/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: rasff-data-none
+          restore-keys: rasff-data-
+          fail-on-cache-miss: true
+      - run: python -m rasff.load
+      - run: cd dbt && dbt build --profiles-dir .
+      - run: python -m rasff.export
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -35,10 +35,19 @@ def iter_latest_records(raw_dir: Path = RAW_DIR):
     """Latest version of each notification across all raw files."""
     latest: dict[int, dict] = {}
     for path in sorted(raw_dir.glob("*.jsonl.gz")):  # file names sort by run time
-        with gzip.open(path, "rt", encoding="utf-8") as fh:
-            for line in fh:
-                rec = json.loads(line)
-                latest[rec["id"]] = rec
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        rec = json.loads(line)
+                    except json.JSONDecodeError:  # half-written last line of a killed run
+                        log.warning("skipping a truncated line in %s", path.name)
+                        continue
+                    latest[rec["id"]] = rec
+        except (EOFError, gzip.BadGzipFile, OSError) as exc:
+            # a run that was killed mid-write leaves a gzip without its end marker;
+            # everything read up to that point is still good
+            log.warning("%s ends early (%s); kept the records before that", path.name, exc)
     return latest.values()
 
 
