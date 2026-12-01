@@ -42,6 +42,9 @@ models:
         description: Measured level divided by the legal maximum, both in mg/kg.
         data_tests:
           - dbt_utils_free_non_negative
+      - name: is_ratio_suspect
+        description: True when times_over_limit is above 1000, which almost always means a unit typo in the RASFF record.
+        data_tests: [not_null]
 
   - name: fct_notification_origins
     data_tests:

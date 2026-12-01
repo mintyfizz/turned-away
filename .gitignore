@@ -8,3 +8,5 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 .user.yml
+site/data.json
+backfill.log

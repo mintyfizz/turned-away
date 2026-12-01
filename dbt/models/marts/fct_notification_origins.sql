@@ -8,11 +8,16 @@ with origins as (
 ),
 
 top_hazard as (
+    -- the worst finding decides the notification's hazard; suspect ratios don't count
     select notification_id,
            arg_max(hazard_type, coalesce(times_over_limit, 0)) as main_hazard_type,
            arg_max(substance, coalesce(times_over_limit, 0))   as main_substance,
            max(times_over_limit)                               as max_times_over_limit
-    from {{ ref('fct_findings') }}
+    from (
+        select notification_id, hazard_type, substance,
+               case when not is_ratio_suspect then times_over_limit end as times_over_limit
+        from {{ ref('fct_findings') }}
+    )
     group by 1
 )
 

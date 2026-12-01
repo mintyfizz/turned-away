@@ -123,7 +123,7 @@ def parse_value(raw: str | None) -> ParsedValue:
 
     # several samples: "0,6; 0,363; 0,5" or "2.1 / 3.4"
     parts = [p for p in re.split(r"\s*[;|/]\s*|\s+-\s+|\s+and\s+|\s+en\s+|\s+et\s+", text) if p]
-    if all(re.fullmatch(_NUM, p) for p in parts):
+    if parts and all(re.fullmatch(_NUM, p) for p in parts):
         vals, flags = [], []
         for p in parts:
             v, f = to_float(p)

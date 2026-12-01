@@ -5,10 +5,23 @@ on:
     - cron: "17 5 * * *"   # 05:17 UTC every day
   workflow_dispatch:
 
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# never run two refreshes at once: they share the data cache
+concurrency:
+  group: daily-refresh
+  cancel-in-progress: false
+
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 300
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,9 +37,10 @@ jobs:
           key: rasff-data-${{ github.run_id }}
           restore-keys: rasff-data-
 
-      # --full walks all ~340 search pages (cheap) and fetches only unseen
-      # details, capped per run so the first backfill spreads over ~12 days
-      - run: python -m rasff.ingest --full --max-new 3000
+      # --full walks all search pages (cheap) and fetches only unseen details.
+      # ~80 details a minute, so 12,000 per run finishes the first backfill in
+      # three runs; after that a run fetches a few dozen.
+      - run: python -m rasff.ingest --full --max-new 12000
       # save even if a later step fails, so fetched records are never lost
       - uses: actions/cache/save@v4
         if: always()
@@ -50,3 +64,11 @@ jobs:
         with:
           name: marts
           path: exports/
+
+      # the live dashboard: site/index.html + a fresh site/data.json
+      - run: python -m rasff.export
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

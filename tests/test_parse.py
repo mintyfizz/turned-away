@@ -108,3 +108,9 @@ def test_unit_split_across_fields():
     # limit "8 µg" with unit "/kg" (ochratoxin A in dried figs)
     u = parse_unit("/kg", value_text="8 µg")
     assert u.unit == "µg/kg" and u.to_mg_per_kg == 0.001
+
+
+@pytest.mark.parametrize("raw", ["/", " - ", "mg/kg", "; ;"])
+def test_separators_or_unit_only_are_unparsed_not_a_crash(raw):
+    # found in real RASFF data: a value field that holds only a separator or a unit
+    assert parse_value(raw).status == "unparsed"

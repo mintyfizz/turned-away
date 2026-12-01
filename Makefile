@@ -1,4 +1,4 @@
-.PHONY: install test ingest backfill load transform all sample
+.PHONY: install test ingest backfill load transform export dashboard all sample
 
 install:
 	python -m pip install -e ".[dev]"
@@ -20,7 +20,13 @@ load:
 transform:
 	cd dbt && dbt build --profiles-dir .
 
-all: ingest load transform
+export:
+	python -m rasff.export
+
+dashboard: export
+	cd site && python -m http.server 8000
+
+all: ingest load transform export
 
 # run the whole thing offline on the 45 real records in tests/fixtures
 sample:

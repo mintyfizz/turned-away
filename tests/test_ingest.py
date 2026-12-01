@@ -47,3 +47,30 @@ def test_max_new_then_resume_with_full(tmp_path, monkeypatch):
     assert ingest.run(client=FakeClient(), max_new=120) == 120
     # an incremental run would stop at the first up-to-date page; --full continues the backfill
     assert ingest.run(client=FakeClient(), full=True) == 130
+
+
+class FlakyClient(FakeClient):
+    """RASFF returns a permanent 500 for some records."""
+    def __init__(self, bad=(995, 990), **kw):
+        super().__init__(**kw)
+        self.bad = set(bad)
+
+    def detail(self, nid):
+        if nid in self.bad:
+            import requests
+            raise requests.HTTPError(f"500 from .../{nid}/en/")
+        return super().detail(nid)
+
+
+def test_a_broken_record_is_skipped_and_retried_next_run(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch)
+    assert ingest.run(client=FlakyClient(), full=True) == 248
+    # the two failures were not marked as seen, so a later run picks them up
+    assert ingest.run(client=FakeClient(), full=True) == 2
+
+
+def test_many_failures_abort_the_run(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch)
+    import pytest
+    with pytest.raises(RuntimeError):
+        ingest.run(client=FlakyClient(bad=range(900, 1001)), full=True)

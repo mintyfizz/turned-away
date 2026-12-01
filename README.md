@@ -2,6 +2,8 @@
 
 *What food the EU refuses at its borders, from where, and why.*
 
+**Live dashboard: [mintyfizz.github.io/turned-away](https://mintyfizz.github.io/turned-away/)**, rebuilt every morning.
+
 The EU publishes every food-safety notification it raises through the Rapid Alert
 System for Food and Feed (RASFF), roughly 34,000 since 2020 and 10,000 of them
 border rejections. The data is public, but it is not clean. Lab results are free
@@ -42,6 +44,9 @@ DuckDB  raw.*               notifications · findings · country_flags · measur
    │  dbt                   staging → marts, tests on keys, roles, parse rate, limits
    ▼
 marts.mart_africa_border_rejections · fct_notification_origins · fct_findings
+   │  src/rasff/export.py   one compact JSON for the browser
+   ▼
+site/                       static dashboard on GitHub Pages
 ```
 
 - **Times over the legal limit:** each finding's level and its legal maximum are
@@ -50,6 +55,12 @@ marts.mart_africa_border_rejections · fct_notification_origins · fct_findings
   Netherlands") are kept in a bridge table, so country counts don't double-count.
 - **Dates** stay as text until dbt parses them day-first, so DuckDB can't misread
   `03-11` as March 11.
+- **Suspect ratios:** limits are typed by hand and sometimes carry the wrong
+  unit (a 0.01 mg/kg limit entered as 0.01 µg/kg). Ratios above 1,000× are
+  kept but flagged (`is_ratio_suspect`) and left out of severity figures.
+- **Broken records:** RASFF returns a permanent server error for a few
+  notifications. Ingestion skips them, logs them and retries them next run
+  instead of stopping, and aborts only if more than 50 fail (the API is down).
 - **Privacy:** RASFF records carry the name and e-mail of a contact at the
   notifying authority. Ingestion drops those fields before anything is written.
 
@@ -59,12 +70,13 @@ marts.mart_africa_border_rejections · fct_notification_origins · fct_findings
 make install
 make sample      # offline: 45 real border rejections in tests/fixtures
 make backfill    # first full pull (~34k notifications, a few hours, resumable)
-make all         # daily: new notifications → load → dbt build
+make all         # daily: new notifications → load → dbt build → dashboard data
+make dashboard   # serve the dashboard at http://localhost:8000
 make test
 ```
 
 A GitHub Actions workflow (`.github/workflows/daily.yml`) refreshes the data
-every morning and publishes the marts as CSV.
+every morning, publishes the marts as CSV and deploys the dashboard to GitHub Pages.
 
 ## Source
 

@@ -17,6 +17,8 @@ import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
+import requests
+
 from .client import RasffClient
 
 log = logging.getLogger("ingest")
@@ -24,6 +26,7 @@ log = logging.getLogger("ingest")
 RAW_DIR = Path("data/raw")
 STATE_FILE = Path("data/state/seen.json")
 PII_FIELDS = ("additionalInformations",)  # contact person names and e-mails
+MAX_FAILED = 50  # more than this in one run means the API is down, not one bad record
 
 
 def strip_pii(record: dict) -> dict:
@@ -52,6 +55,7 @@ def run(full: bool = False, max_pages: int | None = None, per_page: int = 100,
     out_path = RAW_DIR / f"details_{run_ts}.jsonl.gz"
 
     fetched = 0
+    failed: list[str] = []
     stale_in_page = 0
     with gzip.open(out_path, "wt", encoding="utf-8") as out:
         for i, summary in enumerate(client.iter_summaries(per_page, max_pages)):
@@ -60,7 +64,16 @@ def run(full: bool = False, max_pages: int | None = None, per_page: int = 100,
             if state.get(nid) == stamp:
                 stale_in_page += 1
             else:
-                detail = strip_pii(client.detail(int(nid)))
+                try:
+                    detail = strip_pii(client.detail(int(nid)))
+                except requests.RequestException as exc:
+                    # RASFF returns a permanent 500 for a few records. Skip it and
+                    # leave it out of the state file, so the next run tries again.
+                    failed.append(nid)
+                    log.warning("skipping %s after retries: %s", nid, exc)
+                    if len(failed) > MAX_FAILED:
+                        raise RuntimeError(f"{len(failed)} detail fetches failed; RASFF looks down") from exc
+                    continue
                 detail["_ingested_at"] = run_ts
                 detail["_summary"] = summary  # keeps originCountries list as shown in search
                 out.write(json.dumps(detail, ensure_ascii=False) + "\n")
@@ -82,6 +95,9 @@ def run(full: bool = False, max_pages: int | None = None, per_page: int = 100,
     save_state(state)
     if fetched == 0:
         out_path.unlink()
+    if failed:
+        log.warning("%s notifications could not be fetched and will be retried: %s",
+                    len(failed), ", ".join(failed[:20]))
     log.info("done: %s new or updated notifications -> %s", fetched, out_path if fetched else "-")
     return fetched
 
