@@ -5,7 +5,7 @@ name: deploy-site
 on:
   push:
     branches: [main]
-    paths: ["site/**", "src/rasff/export.py", "src/rasff/load.py", "src/rasff/parse.py", "dbt/**"]
+    paths: ["site/**", "src/rasff/**", "dbt/**"]
   workflow_dispatch:
 
 permissions:
@@ -36,9 +36,14 @@ jobs:
           key: rasff-data-none
           restore-keys: rasff-data-
           fail-on-cache-miss: true
+      - run: python -m rasff.imports
+        continue-on-error: true
       - run: python -m rasff.load
       - run: cd dbt && dbt build --profiles-dir .
       - run: python -m rasff.export
+      - run: |
+          cd dbt && dbt docs generate --profiles-dir . --static
+          mkdir -p ../site/docs && cp target/static_index.html ../site/docs/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

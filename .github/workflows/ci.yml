@@ -1,0 +1,25 @@
+name: ci
+
+# Every push and pull request: lint, unit tests, and a full dbt build (models,
+# snapshot and data tests) on the 45 real records in tests/fixtures. No network.
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests
+      - run: python -m pytest -q
+      - name: dbt build on fixtures
+        run: make sample
+      - name: dashboard data exports
+        run: python -m rasff.export && test -s site/data.json

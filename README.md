@@ -3,14 +3,16 @@
 **What food the EU refuses at its borders, from where, and why.**
 
 [![daily-refresh](https://github.com/mintyfizz/turned-away/actions/workflows/daily.yml/badge.svg)](https://github.com/mintyfizz/turned-away/actions/workflows/daily.yml)
+[![ci](https://github.com/mintyfizz/turned-away/actions/workflows/ci.yml/badge.svg)](https://github.com/mintyfizz/turned-away/actions/workflows/ci.yml)
 [![deploy-site](https://github.com/mintyfizz/turned-away/actions/workflows/site.yml/badge.svg)](https://github.com/mintyfizz/turned-away/actions/workflows/site.yml)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
 ![dbt](https://img.shields.io/badge/dbt-duckdb-FF694B)
 ![DuckDB](https://img.shields.io/badge/warehouse-DuckDB-FFF000)
 
-### ▶ [Live dashboard: mintyfizz.github.io/turned-away](https://mintyfizz.github.io/turned-away/)
+### ▶ [Live dashboard: mintyfizz.github.io/turned-away](https://mintyfizz.github.io/turned-away/) · [Data model docs](https://mintyfizz.github.io/turned-away/docs/)
 
-Rebuilt every morning from the European Commission's Rapid Alert System for Food and Feed (RASFF).
+Rebuilt every morning from the European Commission's Rapid Alert System for Food and Feed (RASFF),
+joined with EU food import volumes from Eurostat Comext.
 
 [![Turned away dashboard: hero figures and world map of border rejections](docs/img/dashboard-hero-map.png)](https://mintyfizz.github.io/turned-away/)
 
@@ -33,7 +35,8 @@ quarter of them are **border rejections**. The data is public, but nobody can us
 
 This project turns that into a tested, incrementally refreshed warehouse and a public dashboard that
 answers three questions: **where does refused food come from, what was wrong with it, and what
-happened to it?**
+happened to it?** And, because raw counts mostly show who the EU buys from, a fourth: **which
+origins are risky relative to how much food the EU imports from them?**
 
 ## The dashboard
 
@@ -41,8 +44,14 @@ happened to it?**
 |---|---|
 | ![Story cards and outcome bar](docs/img/dashboard-stories-outcomes.png) | **Stories in the data** are recomputed for every filter: the case that keeps repeating, the most extreme lab result, the origin rising fastest, and how much never reaches a shop. **What happens to it** folds ~40 RASFF action types into outcomes a reader understands: destroyed, sent back, detained, pulled from shops. |
 | ![Severity strip plot](docs/img/dashboard-severity.png) | **How far over the limit**: every notification with a measured value, as a multiple of its legal maximum on a log scale, by hazard. Mycotoxins cluster at 1-10×; pesticide residues spread to several hundred times the limit. |
+| ![Rejection rates relative to trade](docs/img/dashboard-rates.png) | **Relative to trade**: notifications per 100,000 tonnes of food the EU imports from each origin. Türkiye has the most border rejections but ranks around #9 per tonne; Sudan, Iran and Georgia lead. The scatter shows volume against risk, and the map can be shaded by this rate instead of raw counts. |
 | ![Product × hazard matrix and border posts](docs/img/dashboard-matrix-posts.png) | **Product × hazard** and **border posts** (the EU country that raised the alert). Every bar, cell and country on the map is a filter, so the whole page can be narrowed to, say, *aflatoxins in nuts from Africa stopped by the Netherlands*. |
 | ![Calendar heatmap](docs/img/dashboard-calendar.png) | **One square per day** over the last year. Every chart has a table or tooltip behind it, and the page follows the reader's light or dark mode. |
+| ![Pipeline health](docs/img/dashboard-health.png) | **Pipeline health**, on the page itself: data freshness, what the last run fetched or skipped, dbt tests passed, the parse rate per month against its 85% floor, and every change RASFF made to a notification after publishing it (from a dbt snapshot). |
+
+**Every view is a link.** Filters live in the URL, so
+[`#iso=NG&hazard=pathogenic micro-organisms`](https://mintyfizz.github.io/turned-away/#iso=NG&hazard=pathogenic+micro-organisms)
+opens straight onto Nigerian rejections for microbiological hazards.
 
 The dashboard is one static `index.html` and one `data.json` (dictionary-encoded, a few MB for the full
 history), so it costs nothing to host, loads in about a second, and does all filtering in the browser.
@@ -53,13 +62,16 @@ history), so it costs nothing to host, loads in about a second, and does all fil
 
 ```mermaid
 flowchart TB
-    subgraph SRC["Source"]
+    subgraph SRC["Sources"]
         API["RASFF Window<br/>public backend API"]
+        CX["Eurostat Comext<br/>EU food imports by origin"]
     end
 
     subgraph EXTRACT["Extract · src/rasff/ingest.py"]
         ING["Incremental crawler<br/>1 worker · backoff · PII stripped"]
         STATE[("data/state/seen.json<br/>id → last validation date")]
+        RUNS[("data/state/runs.jsonl<br/>one line per run")]
+        IMP["imports.py<br/>HS 01-24 · per year"]
     end
 
     subgraph LAKE["Raw zone (append-only)"]
@@ -74,6 +86,7 @@ flowchart TB
         RAWS[("raw.*<br/>notifications · findings<br/>country_flags · measures<br/>parse_issues")]
         STG["staging.* (views)"]
         MARTS["marts.* (tables)"]
+        SNAP[("snapshots.*<br/>type 2 history")]
     end
 
     subgraph SERVE["Serve"]
@@ -81,14 +94,22 @@ flowchart TB
         SITE["site/index.html<br/>d3 · static"]
         PAGES(["GitHub Pages"])
         CSV(["CSV marts<br/>workflow artifact"])
+        DOCS(["dbt docs at /docs"])
+        HEALTH{"health check"}
+        ISSUE(["GitHub issue<br/>on failure"])
     end
 
     API -->|search pages + detail per id| ING
     ING <--> STATE
+    ING --> RUNS --> EXP
+    CX --> IMP --> RAWS
     ING --> RAW --> PARSE --> RAWS
     RAWS -->|dbt build: models + tests| STG --> MARTS
     MARTS --> EXP --> SITE --> PAGES
     MARTS --> CSV
+    MARTS <--> SNAP
+    MARTS --> DOCS --> PAGES
+    MARTS --> HEALTH -->|stale or failed| ISSUE
 ```
 
 **Design choices**
@@ -101,6 +122,8 @@ flowchart TB
 | **Dates stay text until dbt.** | RASFF writes `dd-mm-yyyy`. Letting DuckDB auto-detect would read `03-11` as March 11. dbt parses with an explicit format, and a `not_null` test catches a format change. |
 | **DuckDB + dbt, no server.** | The whole warehouse is one file. CI, a laptop and the dashboard build all run the same code with no infrastructure. |
 | **Static dashboard.** | No backend to secure or pay for; the daily job publishes a new snapshot. |
+| **Rates use trade volume, not population or value.** | Tonnes imported is the closest available measure of how many consignments could have been checked. Comext is country × HS chapter × year, so rates are per origin, not per product. |
+| **History through a dbt snapshot.** | The warehouse is rebuilt from the latest version of every notification, so edits RASFF makes later would be lost. The snapshot keeps every version, and the warehouse file is cached between runs so the history accumulates. |
 
 ## Data model
 
@@ -110,12 +133,14 @@ flowchart LR
     classDef stg fill:#f3f3f3,stroke:#8a8a8a,color:#191919
     classDef mart fill:#fde9df,stroke:#f47230,color:#7a2e08
     classDef seed fill:#e3f7f2,stroke:#00b894,color:#00513f
+    classDef snap fill:#efeafd,stroke:#6a4ce2,color:#2d1a7a
 
     n[raw.notifications]:::src --> sn[stg_notifications]:::stg
     f[raw.findings]:::src --> sf[stg_findings]:::stg
     c[raw.country_flags]:::src --> sc[stg_country_flags]:::stg
     m[raw.measures]:::src --> sm[stg_measures]:::stg
     p[raw.parse_issues]:::src
+    fi[raw.food_imports]:::src --> sfi[stg_food_imports]:::stg
 
     sf --> ff[fct_findings]:::mart
     sn --> ff
@@ -128,6 +153,10 @@ flowchart LR
     sc --> fnot
     fo --> ma[mart_africa_border_rejections]:::mart
     sf --> mq[mart_parse_quality]:::mart
+    fo --> mr[mart_origin_rates]:::mart
+    sfi --> mr
+    fnot --> snap[(snap_notification_status)]:::snap
+    snap --> msc[mart_status_changes]:::mart
     iso[seed: iso_countries]:::seed -.->|map codes| exp((export.py))
     fo --> exp
     fnot --> exp
@@ -178,6 +207,10 @@ erDiagram
 | `fct_notifications` | notification | One `fate` per notification (most final action wins), risk decision and the notifying country. |
 | `mart_africa_border_rejections` | country × category × hazard | Border rejections of African origin, the project's original question. |
 | `mart_parse_quality` | result status × unit family | How much of the raw lab text became usable numbers. |
+| `stg_food_imports` | origin × year | Extra-EU food imports into the EU-27 (HS 01-24) from Eurostat Comext, in tonnes and euros. Aggregates and EU members removed. |
+| `mart_origin_rates` | origin × year | Border rejections per 100,000 tonnes and per €1 bn of food imports. The running year is compared with the latest published trade year. |
+| `snap_notification_status` | notification × version | dbt snapshot (check strategy) of classification, risk decision, fate and distribution status. |
+| `mart_status_changes` | change | One row per field RASFF changed after a notification was first loaded: old value, new value, when. |
 
 ## Parsing the mess
 
@@ -203,8 +236,9 @@ become usable numbers or detected/absent flags.
 
 ## Data quality and reliability
 
-**Tests:** 49 Python unit tests (parsers, incremental ingest, failure handling) and 32 dbt tests run
-on every build. A failing test stops the deploy, so the dashboard never shows a broken build.
+**Tests:** 51 Python unit tests (parsers, incremental ingest, failure handling, run logging) and 27
+dbt data tests run on every build, and again in CI on every push and pull request against real
+fixture records. A failing test stops the deploy, so the dashboard never shows a broken build.
 
 | Check | Catches |
 |---|---|
@@ -231,6 +265,16 @@ on every build. A failing test stops the deploy, so the dashboard never shows a 
   unit (a 0.01 mg/kg limit entered as 0.01 µg/kg gives "36,000× the limit"). Ratios above 1,000× stay
   in `fct_findings` with `is_ratio_suspect = true` and are left out of severity figures.
 
+**Observability.**
+
+- Every ingest run appends what it did to `data/state/runs.jsonl`: records fetched, records skipped,
+  and whether it caught up, stopped at its budget, or failed.
+- `python -m rasff.health` fails the job when the newest notification is more than four days old
+  (RASFF does not publish at weekends) or the last run ended in an error. A failure opens a GitHub
+  issue labelled `pipeline-failure`, or comments on the open one, so an alert never goes unnoticed.
+- The dashboard shows the same signals in its **Pipeline health** section, and the parse rate per
+  month makes a slow parser regression visible before it hits the 85% floor.
+
 **Privacy.** RASFF records include the name and e-mail of a contact at the notifying authority.
 `ingest.py` drops that field before anything is written to disk.
 
@@ -242,10 +286,16 @@ flowchart TB
     T --> R["restore data/ from cache"]
     R --> I["ingest --full --max-new 12000"]
     I --> S["save data/ to cache<br/>(always, even on failure)"]
-    S --> L["load → dbt build"]
+    S --> CX["fetch Comext imports<br/>(keeps last file if down)"]
+    CX --> L["load → dbt build<br/>(models, snapshot, tests)"]
+    L --> S2["save data/ incl. warehouse"]
     L --> E["export CSV marts<br/>(workflow artifact)"]
-    L --> X["export data.json"]
+    L --> X["export data.json + dbt docs"]
     X --> P["deploy to GitHub Pages"]
+    P --> HC{"health check"}
+    HC -->|stale or failed| IS["open / update<br/>GitHub issue"]
+
+    pr(["any push or pull request"]) --> CI["ruff · pytest · dbt build<br/>on fixtures (ci.yml)"]
 
     push(["push to site/, dbt/,<br/>load, parse or export"]) --> R2["restore cached data/"]
     R2 --> L2["load → dbt build → export"]
@@ -253,8 +303,11 @@ flowchart TB
 ```
 
 - **`daily-refresh`** walks every search page (cheap) but fetches details only for new or changed
-  notifications. The first backfill is capped per run and spreads over a few days; after that a run
-  fetches a few dozen records.
+  notifications. Each run stops fetching after 210 minutes or 12,000 records, so it always leaves
+  time to build and deploy; the first backfill spreads over a few runs, after which a run fetches a
+  few dozen records.
+- **`ci`** runs on every push and pull request: ruff, pytest, and a full `dbt build` (models, snapshot,
+  tests) on the fixture records, with no network access needed.
 - **`deploy-site`** republishes the dashboard from cached data in about a minute when the page or the
   data model changes, without calling the API.
 - Only `daily-refresh` writes the cache, and its concurrency group stops two runs from overlapping.
@@ -263,17 +316,21 @@ flowchart TB
 
 ```
 .github/workflows/
-  daily.yml            scheduled extract → load → dbt → deploy
+  daily.yml            scheduled extract → load → dbt → deploy → health check
   site.yml             fast redeploy of the dashboard from cached data
+  ci.yml               lint, tests and dbt build on every push / PR
 src/rasff/
   client.py            RASFF Window API client (retries, backoff, politeness)
-  ingest.py            incremental extraction to append-only raw files
+  ingest.py            incremental extraction to append-only raw files, run log
+  imports.py           EU food imports by origin from Eurostat Comext
   parse.py             lab value and unit parsers
   load.py              raw JSONL → DuckDB raw.* tables
   export.py            marts → site/data.json
+  health.py            freshness and last-run check (non-zero exit = alert)
 dbt/
   models/staging/      typed, cleaned views (one per raw table)
   models/marts/        facts and marts
+  snapshots/           type 2 history of notification status
   seeds/               African countries, ISO numeric codes for the map
   tests/               parse-rate floor and generic tests
 site/index.html        the dashboard (vanilla JS + d3, no build step)
@@ -286,7 +343,9 @@ tests/                 pytest: parsers, ingest, load
 make install       # Python deps, dbt-duckdb
 make sample        # offline: 45 real border rejections in tests/fixtures → dbt build
 make backfill      # first full pull (~34k notifications, a few hours, safe to stop and resume)
-make all           # daily: new notifications → load → dbt build → dashboard data
+make all           # daily: new notifications → imports → load → dbt build → dashboard data → docs
+make health        # fails if the data is stale or the last run errored
+make lint          # ruff
 make dashboard     # serve the dashboard at http://localhost:8000
 make test
 ```
@@ -309,17 +368,22 @@ duckdb data/warehouse.duckdb \
   alerts it is where the problem was found.
 - **History starts with the backfill.** RASFF Window's public search covers recent years; older
   notifications are not in scope.
+- **Rates are per origin, not per product.** Comext is used at HS-chapter level and summed over food
+  chapters 01-24; a country exporting mostly bulk grain will look safer per tonne than one exporting
+  spices. Imports are EU-27 totals, while a rejection is raised by one border post.
 - **`times_over_limit` compares the worst sample with the legal maximum.** Values below 1× happen when
   a limit applies to a sum of substances or a different basis.
 
 ## Roadmap
 
-- Trade-volume denominators (Eurostat Comext) to turn counts into **rejections per tonne imported**.
+- Product-level rates: map RASFF product categories to HS chapters for rejections per tonne by product.
+- A Databricks version of the pipeline (Delta tables, Delta Live Tables expectations instead of dbt tests).
 - Repeat-offender detection: the same product × origin × hazard within N days.
 - Parquet snapshots of the marts published with each release.
 
 ## Source
 
 [RASFF Window](https://webgate.ec.europa.eu/rasff-window/screen/search), European Commission.
+Trade: [Eurostat Comext](https://ec.europa.eu/eurostat/comext/newxtweb/) dataset DS-045409, EU trade since 1988 by HS2-4-6 and CN8.
 World map: [Natural Earth](https://www.naturalearthdata.com/) via
 [world-atlas](https://github.com/topojson/world-atlas).

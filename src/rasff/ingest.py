@@ -26,6 +26,7 @@ log = logging.getLogger("ingest")
 
 RAW_DIR = Path("data/raw")
 STATE_FILE = Path("data/state/seen.json")
+RUNS_FILE = Path("data/state/runs.jsonl")  # one line per run: what it did, for the health page
 PII_FIELDS = ("additionalInformations",)  # contact person names and e-mails
 MAX_FAILED = 50  # more than this in one run means the API is down, not one bad record
 
@@ -47,6 +48,12 @@ def save_state(state: dict[str, str]) -> None:
     tmp.replace(STATE_FILE)
 
 
+def log_run(entry: dict) -> None:
+    RUNS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with RUNS_FILE.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry) + "\n")
+
+
 def run(full: bool = False, max_pages: int | None = None, per_page: int = 100,
         max_new: int | None = None, max_minutes: float | None = None,
         client: RasffClient | None = None) -> int:
@@ -58,48 +65,60 @@ def run(full: bool = False, max_pages: int | None = None, per_page: int = 100,
 
     fetched = 0
     failed: list[str] = []
-    deadline = time.monotonic() + max_minutes * 60 if max_minutes else None
-    stale_in_page = 0
-    with gzip.open(out_path, "wt", encoding="utf-8") as out:
-        for i, summary in enumerate(client.iter_summaries(per_page, max_pages)):
-            nid = str(summary["notifId"])
-            stamp = summary.get("ecValidationDate") or ""
-            if state.get(nid) == stamp:
-                stale_in_page += 1
-            else:
-                try:
-                    detail = strip_pii(client.detail(int(nid)))
-                except requests.RequestException as exc:
-                    # RASFF returns a permanent 500 for a few records. Skip it and
-                    # leave it out of the state file, so the next run tries again.
-                    failed.append(nid)
-                    log.warning("skipping %s after retries: %s", nid, exc)
-                    if len(failed) > MAX_FAILED:
-                        raise RuntimeError(f"{len(failed)} detail fetches failed; RASFF looks down") from exc
-                    continue
-                detail["_ingested_at"] = run_ts
-                detail["_summary"] = summary  # keeps originCountries list as shown in search
-                out.write(json.dumps(detail, ensure_ascii=False) + "\n")
-                state[nid] = stamp
-                fetched += 1
-                if fetched % 200 == 0:
-                    out.flush()  # records reach disk before the state says we have them
-                    save_state(state)
-                    log.info("fetched %s details", fetched)
-                if max_new and fetched >= max_new:
-                    log.info("reached --max-new %s; the next run continues", max_new)
-                    break
-                if deadline and time.monotonic() > deadline:
-                    log.info("reached --max-minutes %s; the next run continues", max_minutes)
-                    break
-            # end of a page: stop early on incremental runs when nothing on it was new
-            if (i + 1) % per_page == 0:
-                if not full and stale_in_page == per_page:
-                    log.info("page fully up to date; stopping")
-                    break
-                stale_in_page = 0
+    stopped = "complete"
+    started = datetime.now(timezone.utc)
+    try:
+        deadline = time.monotonic() + max_minutes * 60 if max_minutes else None
+        stale_in_page = 0
+        with gzip.open(out_path, "wt", encoding="utf-8") as out:
+            for i, summary in enumerate(client.iter_summaries(per_page, max_pages)):
+                nid = str(summary["notifId"])
+                stamp = summary.get("ecValidationDate") or ""
+                if state.get(nid) == stamp:
+                    stale_in_page += 1
+                else:
+                    try:
+                        detail = strip_pii(client.detail(int(nid)))
+                    except requests.RequestException as exc:
+                        # RASFF returns a permanent 500 for a few records. Skip it and
+                        # leave it out of the state file, so the next run tries again.
+                        failed.append(nid)
+                        log.warning("skipping %s after retries: %s", nid, exc)
+                        if len(failed) > MAX_FAILED:
+                            raise RuntimeError(f"{len(failed)} detail fetches failed; RASFF looks down") from exc
+                        continue
+                    detail["_ingested_at"] = run_ts
+                    detail["_summary"] = summary  # keeps originCountries list as shown in search
+                    out.write(json.dumps(detail, ensure_ascii=False) + "\n")
+                    state[nid] = stamp
+                    fetched += 1
+                    if fetched % 200 == 0:
+                        out.flush()  # records reach disk before the state says we have them
+                        save_state(state)
+                        log.info("fetched %s details", fetched)
+                    if max_new and fetched >= max_new:
+                        log.info("reached --max-new %s; the next run continues", max_new)
+                        stopped = "max_new"
+                        break
+                    if deadline and time.monotonic() > deadline:
+                        log.info("reached --max-minutes %s; the next run continues", max_minutes)
+                        stopped = "max_minutes"
+                        break
+                # end of a page: stop early on incremental runs when nothing on it was new
+                if (i + 1) % per_page == 0:
+                    if not full and stale_in_page == per_page:
+                        log.info("page fully up to date; stopping")
+                        break
+                    stale_in_page = 0
 
-    save_state(state)
+    except BaseException:
+        stopped = "error"
+        raise
+    finally:
+        save_state(state)  # the raw file is closed by now, so every record in the state is on disk
+        log_run({"started_at": started.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 "finished_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 "fetched": fetched, "failed": len(failed), "stopped": stopped})
     if fetched == 0:
         out_path.unlink()
     if failed:

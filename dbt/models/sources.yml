@@ -12,3 +12,5 @@ sources:
       - name: country_flags
       - name: measures
       - name: parse_issues
+      - name: food_imports
+        description: Extra-EU food imports (HS 01-24) into the EU-27 by origin and year, from Eurostat Comext DS-045409.

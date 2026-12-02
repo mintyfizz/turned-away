@@ -72,3 +72,29 @@ models:
         data_tests: [unique, not_null]
       - name: fate
         data_tests: [not_null]
+
+  - name: stg_food_imports
+    data_tests:
+      - unique_combination:
+          columns: [partner_iso, year]
+    columns:
+      - name: tonnes
+        data_tests: [not_null, dbt_utils_free_non_negative]
+
+  - name: mart_origin_rates
+    description: Border rejections per origin and year, per 100,000 tonnes and per EUR 1 bn of EU food imports from that origin.
+    data_tests:
+      - unique_combination:
+          columns: [origin_iso, year]
+    columns:
+      - name: rejections_per_100k_tonnes
+        description: Null when Comext has no food imports from the origin (e.g. unknown origin, tiny partners).
+        data_tests: [dbt_utils_free_non_negative]
+
+  - name: mart_status_changes
+    description: One row per field RASFF changed on a notification after it was first loaded (from snap_notification_status).
+    columns:
+      - name: field
+        data_tests:
+          - accepted_values:
+              values: [classification, risk_decision, fate, distribution_status]

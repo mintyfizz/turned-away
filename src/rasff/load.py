@@ -168,6 +168,18 @@ def run(db_path: Path = DB_PATH, raw_dir: Path = RAW_DIR) -> dict[str, int]:
             con.execute("create or replace table raw.parse_issues (notification_id bigint, "
                         "finding_seq int, field varchar, raw_value varchar, issue varchar)")
         counts[name] = len(rows)
+    # reference data: EU food imports by origin (src/rasff/imports.py)
+    imports = Path("data/reference/food_imports.csv")
+    if imports.exists():
+        con.execute(f"create or replace table raw.food_imports as "
+                    f"select * from read_csv('{imports}', header=true, "
+                    "columns={'partner_iso': 'varchar', 'year': 'integer', "
+                    "'tonnes': 'double', 'value_eur': 'double'})")
+        counts["food_imports"] = con.execute("select count(*) from raw.food_imports").fetchone()[0]
+    else:
+        con.execute("create or replace table raw.food_imports "
+                    "(partner_iso varchar, year integer, tonnes double, value_eur double)")
+        counts["food_imports"] = 0
     con.close()
     log.info("loaded %s", counts)
     return counts

@@ -22,6 +22,8 @@ notifier as (
 select
     n.notification_id,
     n.validated_date,
+    n.last_updated_at,
+    n.reference,
     n.classification,
     n.is_border_rejection,
     n.basis,

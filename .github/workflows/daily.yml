@@ -13,6 +13,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  issues: write   # open an issue when the refresh fails
 
 # never run two refreshes at once: they share the data cache
 concurrency:
@@ -53,8 +54,18 @@ jobs:
           path: data
           key: rasff-data-${{ github.run_id }}
 
+      # EU food imports by origin (Eurostat Comext), for rejection rates.
+      # Cheap; if Eurostat is down the cached file from an earlier run is used.
+      - run: python -m rasff.imports
+        continue-on-error: true
+
       - run: python -m rasff.load
       - run: cd dbt && dbt build --profiles-dir .
+      # keep the warehouse too: the dbt snapshot of notification history lives in it
+      - uses: actions/cache/save@v4
+        with:
+          path: data
+          key: rasff-data-${{ github.run_id }}-built
 
       - name: Export marts
         run: |
@@ -70,10 +81,32 @@ jobs:
           name: marts
           path: exports/
 
-      # the live dashboard: site/index.html + a fresh site/data.json
+      # the live dashboard: site/index.html + a fresh site/data.json + dbt docs at /docs
       - run: python -m rasff.export
+      - run: |
+          cd dbt && dbt docs generate --profiles-dir . --static
+          mkdir -p ../site/docs && cp target/static_index.html ../site/docs/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
       - id: deploy
         uses: actions/deploy-pages@v4
+
+      # fail (and so alert) when the data stops moving; after the deploy, so the
+      # page still shows the latest state
+      - run: python -m rasff.health --max-age-days 4
+
+      - name: Open or update an issue when the refresh fails
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          open=$(gh issue list --label pipeline-failure --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "Failed again: $url"
+          else
+            gh label create pipeline-failure --color d73a4a --description "Daily refresh failed" 2>/dev/null || true
+            gh issue create --label pipeline-failure --title "Daily refresh failed" \
+              --body "The daily RASFF refresh failed: $url. The dashboard keeps showing the last good build until this is fixed."
+          fi

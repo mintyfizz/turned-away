@@ -147,6 +147,9 @@ details summary { cursor: pointer; color: var(--text-secondary); font-size: 12.5
   border-radius: 10px; padding: 9px 11px; font-size: 12.5px; box-shadow: 0 8px 28px rgba(0,0,0,.18); display: none; z-index: 20; max-width: 280px; }
 #tip b { display: block; margin-bottom: 3px; }
 #tip .muted { color: var(--text-secondary); }
+.status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; }
+.status.good { color: #0aac23; } .status.bad { color: #dc3c3d; } .status.warn { color: #d28e05; }
+.mapcard .seg button { font-size: 12px; padding: 4px 10px; }
 footer { color: var(--text-secondary); font-size: 13px; margin-top: 44px; line-height: 1.7; max-width: 860px; }
 .empty { color: var(--text-secondary); padding: 24px 0; text-align: center; }
 .reveal { opacity: 0; transform: translateY(14px); transition: opacity .6s, transform .6s; }
@@ -199,7 +202,8 @@ footer { color: var(--text-secondary); font-size: 13px; margin-top: 44px; line-h
         <div class="desc" style="margin:2px 0 0">Click a country to filter everything below.</div>
       </div>
       <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end">
-        <div class="maplegend"><span>Fewer</span><span class="ramp"></span><span>More</span><span class="rt" style="margin-left:8px"></span><span>route to the border post</span></div>
+        <div class="seg" id="shade" aria-label="Shade countries by"><button data-v="count" aria-pressed="true">Count</button><button data-v="rate" aria-pressed="false">Per tonne imported</button></div>
+        <div class="maplegend"><span id="lgLo">Fewer</span><span class="ramp"></span><span id="lgHi">More</span><span class="rt" style="margin-left:8px"></span><span>route to the border post</span></div>
         <label class="toggle"><input type="checkbox" id="routes" checked> Routes</label>
       </div>
     </div>
@@ -228,6 +232,12 @@ footer { color: var(--text-secondary); font-size: 13px; margin-top: 44px; line-h
     <div class="card"><h2>How far over the limit</h2><p class="desc">Every dot is one notification with a measured value. Log scale: 10× is ten times the legal maximum.</p><div id="strip"></div></div>
   </section>
 
+  <div class="section-title reveal"><h2>Relative to trade</h2><span>Counts mostly show who the EU buys from. Rates show who is risky.</span></div>
+  <section class="grid2 reveal">
+    <div class="card"><h2>Notifications per 100,000 tonnes of food imported</h2><p class="desc" id="rateDesc">Origins the EU imports at least 20,000 tonnes of food a year from (HS 01-24, Eurostat Comext), with at least 5 notifications in view. Click one to filter.</p><div id="rates"></div></div>
+    <div class="card"><h2>Volume against risk</h2><p class="desc">Each dot is an origin. Right: more food imported. Up: more notifications per tonne. Log scales.</p><div id="scatter"></div></div>
+  </section>
+
   <div class="section-title reveal"><h2>When</h2><span>Each square is a day</span></div>
   <section class="card reveal"><div id="calendar" style="overflow-x:auto"></div><details><summary>Show months as a table</summary><div class="scroll" id="monthTable"></div></details></section>
 
@@ -244,6 +254,10 @@ footer { color: var(--text-secondary); font-size: 13px; margin-top: 44px; line-h
     <input type="search" id="q" placeholder="Search product, country, substance…" style="width:100%;max-width:420px;margin-bottom:12px" aria-label="Search notifications">
     <div class="scroll" id="latest"></div>
   </section>
+
+  <div class="section-title reveal"><h2>Pipeline health</h2><span id="healthSub">How fresh and how trustworthy this page is</span></div>
+  <section class="grid4 reveal" id="health"></section>
+  <section class="card reveal" style="margin-top:14px" id="changes"></section>
 
   <footer id="footer"></footer>
 </main>
@@ -262,7 +276,27 @@ const FATES = [ // order = categorical slot order; folded so the bar stays reada
 ];
 const SERIES = ["--series-1", "--series-2", "--series-3", "--series-4", "--series-5", "--series-6"];
 const FILTER_LABEL = { iso: "From", notifier: "Stopped by", hazard: "Hazard", cat: "Product" };
-const state = { view: "border", period: "all", region: "", f: {}, q: "", routes: true };
+const state = { view: "border", period: "all", region: "", f: {}, q: "", routes: true, shade: "count" };
+const DEFAULTS = { view: "border", period: "all", region: "", shade: "count" };
+// every filter lives in the URL, so any view can be shared as a link
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  for (const k of Object.keys(DEFAULTS)) state[k] = h.get(k) || DEFAULTS[k];
+  state.f = {}; for (const k of Object.keys(FILTER_LABEL)) if (h.get(k)) state.f[k] = h.get(k);
+  state.q = h.get("q") || "";
+}
+function writeHash() {
+  const h = new URLSearchParams();
+  for (const k of Object.keys(DEFAULTS)) if (state[k] !== DEFAULTS[k]) h.set(k, state[k]);
+  for (const [k, v] of Object.entries(state.f)) h.set(k, v);
+  if (state.q) h.set("q", state.q);
+  const str = h.toString();
+  if (str !== location.hash.slice(1)) history.replaceState(null, "", str ? "#" + str : location.pathname);
+}
+function syncControls() {
+  for (const k of ["view", "period", "shade"]) $(k).querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === state[k]));
+  $("region").value = state.region; $("q").value = state.q;
+}
 let D, ROWS, MAXDATE, MINDATE, NUM;
 
 const $ = id => document.getElementById(id);
@@ -298,12 +332,13 @@ Promise.all([
   MAXDATE = ROWS.reduce((m, r) => r.date > m ? r.date : m, "");
   MINDATE = ROWS.reduce((m, r) => r.date < m ? r.date : m, "9999");
   L.african_region.filter(Boolean).sort().forEach(r => $("region").add(new Option(`From ${r}`, r)));
+  readHash(); syncControls();
   if (world) initMap(world); else $("map").outerHTML = '<div class="empty" style="padding:80px">The world map could not load.</div>';
   wire(); render(); footer(); reveal();
 }).catch(err => { $("lede").textContent = "Could not load the data: " + err; });
 
 function wire() {
-  for (const key of ["view", "period"]) {
+  for (const key of ["view", "period", "shade"]) {
     $(key).addEventListener("click", e => {
       const b = e.target.closest("button"); if (!b) return;
       state[key] = b.dataset.v;
@@ -313,7 +348,8 @@ function wire() {
   }
   $("region").addEventListener("change", e => { state.region = e.target.value; render(); });
   $("routes").addEventListener("change", e => { state.routes = e.target.checked; render(); });
-  $("q").addEventListener("input", e => { state.q = e.target.value.trim().toLowerCase(); latest(cur.rows); });
+  $("q").addEventListener("input", e => { state.q = e.target.value.trim().toLowerCase(); latest(cur.rows); writeHash(); });
+  addEventListener("hashchange", () => { readHash(); syncControls(); render(); });
   let t; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => { if (MAP) initMap(MAP.world); render(); }, 200); });
 }
 
@@ -359,7 +395,8 @@ function render() {
   strip(); calendar(); matrix();
   hbars("posts", countBy(cur.notifs.filter(n => n.notifying_country), "notifying_country").slice(0, 12), cur.notifs.length, "notifier");
   hbars("categories", countBy(cur.notifs, "product_category").slice(0, 10), cur.notifs.length, "cat");
-  substances(); latest(cur.rows);
+  substances(); latest(cur.rows); rates(); health();
+  writeHash();
 }
 
 let heroShown = 0;
@@ -467,19 +504,27 @@ function updateMap() {
   if (!MAP) return;
   // shade by all origins in the filter (ignoring the map's own selection, so context stays visible)
   const counts = new Map(); cur.all.forEach(r => { const n = NUM[r.origin_iso]; if (n) counts.set(n, (counts.get(n) || 0) + 1); });
-  const max = d3.max([...counts.values()]) || 1;
-  const color = d3.scaleSequentialLog([1, Math.max(2, max)], d3.interpolateLab(cssv("--seq-0"), cssv("--seq-1")));
+  // optionally shade by notifications per 100,000 t of food imported instead of raw counts
+  const rateById = new Map();
+  tradeRates(cur.all, 1000, 1).forEach(t => { const n = NUM[t.iso]; if (n) rateById.set(n, t.rate); });
+  const vals = state.shade === "rate" ? [...rateById.values()] : [...counts.values()];
+  const lo = state.shade === "rate" ? Math.max(0.05, d3.min(vals) || 0.05) : 1;
+  const max = d3.max(vals) || 1;
+  const color = d3.scaleSequentialLog([lo, Math.max(lo * 2, max)], d3.interpolateLab(cssv("--seq-0"), cssv("--seq-1"))).clamp(true);
+  const valueOf = id => state.shade === "rate" ? rateById.get(id) : counts.get(id);
+  $("lgLo").textContent = state.shade === "rate" ? "Lower rate" : "Fewer"; $("lgHi").textContent = state.shade === "rate" ? "Higher rate" : "More";
   const sel = state.f.iso ? NUM[state.f.iso] : null;
   const byOrigin = d3.group(cur.all, r => NUM[r.origin_iso]);
   MAP.countries
     .classed("sel", f => String(f.id).padStart(3, "0") === sel)
-    .attr("fill", f => { const c = counts.get(String(f.id).padStart(3, "0")); return c ? color(c) : "var(--land)"; })
+    .attr("fill", f => { const c = valueOf(String(f.id).padStart(3, "0")); return c ? color(c) : "var(--land)"; })
     .on("mousemove", (e, f) => {
       const id = String(f.id).padStart(3, "0"), rs = byOrigin.get(id) || [], c = rs.length;
       const name = rs[0] ? rs[0].origin_country : (f.properties && f.properties.name) || "";
       if (!c) return showTip(e, `<b>${esc(name)}</b><span class="muted">None in this filter</span>`);
       const hz = countBy(rs, "hazard")[0], pr = countBy(rs, "product_category")[0];
-      showTip(e, `<b>${esc(name)}</b>${fmt(c)} · ${pct(c, cur.all.length)} of the total<br><span class="muted">Mostly ${esc(pr[0])}, for ${esc(hz[0])}</span>`);
+      const rt = rateById.get(id);
+      showTip(e, `<b>${esc(name)}</b>${fmt(c)} · ${pct(c, cur.all.length)} of the total${rt != null ? `<br>${rt < 10 ? rt.toFixed(1) : fmt(rt)} per 100,000 t of food imported` : ""}<br><span class="muted">Mostly ${esc(pr[0])}, for ${esc(hz[0])}</span>`);
     })
     .on("mouseleave", hideTip)
     .on("click", (e, f) => { const iso = isoOf(String(f.id).padStart(3, "0")); if (iso && counts.get(NUM[iso])) toggleFilter("iso", iso); });
@@ -543,18 +588,18 @@ function fate() {
   $("fateLegend").innerHTML = groups.map(g => `<span><i style="background:var(${SERIES[g.i]})"></i>${g.label}<b>${pct(g.n, N.length)}</b></span>`).join("");
 }
 
-function hbars(id, entries, total, key) {
+function hbars(id, entries, total, key, fmtv = fmt, tipf) {
   const el = $(id);
   if (!entries.length) { el.innerHTML = '<div class="empty">Nothing in this filter.</div>'; return; }
   const max = entries[0][1];
   el.innerHTML = entries.map(([k, v]) =>
-    `<div class="hbar-row${state.f[key] === k ? " on" : ""}" data-k="${esc(k)}" role="button" tabindex="0" data-tip="<b>${esc(cap(k))}</b>${fmt(v)} · ${pct(v, total)} · click to ${state.f[key] === k ? "clear" : "filter"}">
+    `<div class="hbar-row${state.f[key] === k ? " on" : ""}" data-k="${esc(k)}" role="button" tabindex="0" data-tip="<b>${esc(cap(k))}</b>${tipf ? tipf(k, v) : `${fmt(v)} · ${pct(v, total)}`} · click to ${state.f[key] === k ? "clear" : "filter"}">
        <div class="name" title="${esc(cap(k))}">${esc(cap(k))}</div>
        <div><div class="bar" style="width:${(100 * v / max).toFixed(2)}%"></div></div>
-       <div class="n">${fmt(v)}</div></div>`).join("");
+       <div class="n">${fmtv(v)}</div></div>`).join("");
   el.querySelectorAll(".hbar-row").forEach(r => { hoverable(r, r.dataset.tip);
-    r.onclick = () => toggleFilter(key, r.dataset.k);
-    r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleFilter(key, r.dataset.k); } }; });
+    r.onclick = () => toggleFilter(key, r.dataset.isoKey || r.dataset.k);
+    r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleFilter(key, r.dataset.isoKey || r.dataset.k); } }; });
 }
 
 function hash(n) { n = (n ^ 61) ^ (n >>> 16); n = n + (n << 3); n = n ^ (n >>> 4); n = Math.imul(n, 0x27d4eb2d); return ((n ^ (n >>> 15)) >>> 0) / 4294967296; }
@@ -653,6 +698,92 @@ function latest(rows) {
       <td><span class="pill">${esc(r.fate)}</span></td>
       <td class="num">${r.x != null && r.x >= 10 ? `<span class="pill hot">${fx(r.x)}</span>` : fx(r.x)}</td></tr>`).join("") + "</tbody></table>"
     : '<div class="empty">Nothing matches.</div>';
+}
+
+// notifications per 100,000 tonnes of EU food imports from each origin, over the
+// period in view: imports are averaged over the calendar years the period
+// touches (or the latest published year, for the running year)
+function tradeRates(rows, minTonnes = 20000, minN = 5) {
+  if (!rows.length || !D.imports) return [];
+  const dates = rows.map(r => r.date).sort(), d0 = dates[0], d1 = dates[dates.length - 1];
+  const spanYears = Math.max(1 / 12, ((new Date(d1) - new Date(d0)) / 864e5 + 1) / 365.25);
+  const byIso = d3.rollup(rows, v => ({ n: new Set(v.map(r => r.id)).size, name: v[0].origin_country }), r => r.origin_iso === "XI" ? "GB" : r.origin_iso);
+  const out = [];
+  byIso.forEach(({ n, name }, iso) => {
+    const imp = D.imports[iso]; if (!imp) return;
+    const avail = Object.keys(imp).map(Number), latest = Math.max(...avail);
+    const ys = []; for (let y = +d0.slice(0, 4); y <= +d1.slice(0, 4); y++) ys.push(Math.min(y, latest));
+    const tonnes = d3.mean([...new Set(ys)].filter(y => imp[y]).map(y => imp[y]));
+    if (!tonnes || tonnes < minTonnes || n < minN) return;
+    out.push({ iso, name, n, tonnes, rate: 1e5 * n / (tonnes * spanYears) });
+  });
+  return out.sort((a, b) => b.rate - a.rate);
+}
+
+function rates() {
+  const T = tradeRates(cur.all);
+  const rows = T.slice(0, 12).map(t => [t.name, t.rate]);
+  hbars("rates", rows, 0, "iso", v => v < 10 ? v.toFixed(1) : fmt(v), (k, v) => {
+    const t = T.find(x => x.name === k); return `${v.toFixed(1)} per 100,000 t · ${fmt(t.n)} notifications against ${fmt(t.tonnes)} t imported a year`; });
+  $("rates").querySelectorAll(".hbar-row").forEach(r => { const t = T.find(x => x.name === r.dataset.k); if (t) { r.dataset.isoKey = t.iso; r.classList.toggle("on", state.f.iso === t.iso); } });
+  const top = countBy(cur.all, "origin_country")[0], rank = top && T.findIndex(t => t.name === top[0]);
+  $("rateDesc").innerHTML = (top && rank > 0 ? `<b>${esc(top[0])}</b> has the most notifications but ranks <b>#${rank + 1}</b> per tonne. ` : "") +
+    "Origins with ≥ 20,000 t of EU food imports a year (HS 01-24, Eurostat Comext) and ≥ 5 notifications in view. Click one to filter.";
+  scatter(tradeRates(cur.all, 1000, 3));
+}
+
+function scatter(T) {
+  const el = $("scatter");
+  if (T.length < 3) { el.innerHTML = '<div class="empty">Not enough origins with trade data in this filter.</div>'; return; }
+  const W = el.clientWidth || 520, H = 330, P = { l: 44, r: 12, t: 10, b: 34 };
+  const x = d3.scaleLog(d3.extent(T, t => t.tonnes), [P.l, W - P.r]).nice(), y = d3.scaleLog(d3.extent(T, t => t.rate), [H - P.b, P.t]).nice();
+  const r = d3.scaleSqrt([0, d3.max(T, t => t.n)], [3, 16]);
+  let s = `<svg width="${W}" height="${H}" role="img" aria-label="Food imports against notification rate by origin">`;
+  x.ticks(4).forEach(v => s += `<line x1="${x(v)}" x2="${x(v)}" y1="${P.t}" y2="${H - P.b}" stroke="var(--grid)"/><text x="${x(v)}" y="${H - 18}" text-anchor="middle">${d3.format("~s")(v)} t</text>`);
+  y.ticks(4).forEach(v => s += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${P.l - 6}" y="${y(v) + 4}" text-anchor="end">${d3.format("~g")(v)}</text>`);
+  s += `<text x="${W - P.r}" y="${H - 4}" text-anchor="end">food imported per year →</text>`;
+  // label the biggest origins and the riskiest sizeable ones, skipping any label that would collide
+  const cand = [...T].sort((a, b) => b.n - a.n).slice(0, 6).concat(T.filter(t => t.tonnes >= 20000).slice(0, 3));
+  const placed = [], labels = [];
+  cand.forEach(t => { const lx = x(t.tonnes) + r(t.n) + 4, ly = y(t.rate) + 4, w = t.name.length * 6.2;
+    if (lx + w > W - P.r) return;
+    if (placed.some(b => lx < b.x + b.w && b.x < lx + w && Math.abs(ly - b.y) < 13)) return;
+    if (labels.includes(t.iso)) return;
+    placed.push({ x: lx, y: ly, w }); labels.push(t.iso);
+    t._lx = lx; t._ly = ly; });
+  [...T].sort((a, b) => b.n - a.n).forEach(t => {
+    s += `<circle class="dot" data-iso="${t.iso}" cx="${x(t.tonnes).toFixed(1)}" cy="${y(t.rate).toFixed(1)}" r="${r(t.n).toFixed(1)}" style="fill-opacity:.5"/>`; });
+  T.filter(t => labels.includes(t.iso)).forEach(t => s += `<text x="${t._lx.toFixed(1)}" y="${t._ly.toFixed(1)}" style="fill:var(--text-primary)">${esc(t.name)}</text>`);
+  el.innerHTML = s + "</svg>";
+  el.querySelectorAll(".dot").forEach(c => { const t = T.find(z => z.iso === c.dataset.iso);
+    hoverable(c, `<b>${esc(t.name)}</b>${t.rate.toFixed(1)} per 100,000 t<br>${fmt(t.n)} notifications · ${fmt(t.tonnes)} t a year · click to filter`);
+    c.onclick = () => toggleFilter("iso", t.iso); });
+}
+
+function health() {
+  const H = D.health || {}, runs = H.runs || [], last = runs[runs.length - 1];
+  const newest = MAXDATE, age = Math.floor((new Date(D.generated_at.slice(0, 10)) - new Date(newest)) / 864e5);
+  const st = (ok, warn) => ok ? '<span class="status good">● Healthy</span>' : warn ? '<span class="status warn">▲ Check</span>' : '<span class="status bad">✕ Failing</span>';
+  const pbm = (H.parse_by_month || []).filter(m => m.findings >= 30).slice(-18);
+  const lastP = pbm[pbm.length - 1];
+  let spark = "";
+  if (pbm.length > 1) {
+    const w = 220, h = 46, x = i => 2 + i * (w - 4) / (pbm.length - 1), y = v => h - 4 - (Math.max(70, Math.min(100, v)) - 70) / 30 * (h - 8);
+    spark = `<svg width="${w}" height="${h}" style="margin-top:8px" aria-label="Usable lab results per month"><line x1="0" x2="${w}" y1="${y(85)}" y2="${y(85)}" stroke="var(--axis)" stroke-dasharray="3 3"/>
+      <polyline fill="none" stroke="var(--series-1)" stroke-width="2" points="${pbm.map((m, i) => `${x(i).toFixed(1)},${y(m.usable_pct).toFixed(1)}`).join(" ")}"/></svg>`;
+  }
+  const t = H.tests;
+  $("health").innerHTML = [
+    `<div class="card kpi"><div class="label">Data freshness</div><div class="value">${age <= 0 ? "Today" : age === 1 ? "1 day" : age + " days"}</div><div class="sub">newest notification ${dayFmt(newest)}</div><div style="margin-top:8px">${st(age <= 4, age <= 7)}</div></div>`,
+    `<div class="card kpi"><div class="label">Last refresh</div><div class="value">${dayFmt(D.generated_at.slice(0, 10))}</div><div class="sub">${last ? `fetched ${fmt(last.fetched)} records, ${fmt(last.failed)} skipped, ${last.stopped === "complete" ? "caught up" : last.stopped === "error" ? "ended in an error" : "stopped at its budget, continues next run"}` : "run log starts with the next scheduled run"}</div><div style="margin-top:8px">${st(!last || last.stopped !== "error")}</div></div>`,
+    `<div class="card kpi"><div class="label">Data tests</div><div class="value">${t ? `${t.passed}/${t.total}` : "–"}</div><div class="sub">${t ? `dbt tests passed across ${t.models} models and snapshots` : "not available"}</div><div style="margin-top:8px">${t ? st(t.passed === t.total) : ""}</div></div>`,
+    `<div class="card kpi"><div class="label">Lab results parsed</div><div class="value">${lastP ? lastP.usable_pct + "%" : "–"}</div><div class="sub">usable last month · the build fails below 85% (dashed)</div>${spark}</div>`,
+  ].join("");
+  const c = H.changes;
+  $("changes").innerHTML = `<h2>Changed after publication</h2><p class="desc">RASFF edits notifications after the fact. A dbt snapshot keeps every version${c && c.tracked_since ? `, tracked since ${dayFmt(c.tracked_since)}` : ""}.</p>` +
+    (c && c.notifications_changed ? `<div style="font-size:15px;margin-bottom:10px"><b>${fmt(c.notifications_changed)}</b> notifications changed so far.</div><table><thead><tr><th>Date</th><th>Reference</th><th>Field</th><th>From</th><th>To</th></tr></thead><tbody>${c.recent.map(r => `<tr><td>${r.changed_at}</td><td>${esc(r.reference)}</td><td>${esc(r.field.replace("_", " "))}</td><td>${esc(r.old)}</td><td>${esc(r.new)}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="empty" style="padding:8px 0;text-align:left">No changes recorded yet. They appear here as the daily job sees RASFF update notifications.</div>`) +
+    `<div class="legend" style="margin-top:14px"><a href="docs/">Data model documentation (dbt docs) →</a><a href="https://github.com/mintyfizz/turned-away/actions">Pipeline runs →</a></div>`;
 }
 
 function footer() {

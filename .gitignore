@@ -10,3 +10,4 @@ __pycache__/
 .user.yml
 site/data.json
 backfill.log
+site/docs/

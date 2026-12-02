@@ -22,6 +22,7 @@ class FakeClient:
 def _setup(tmp_path, monkeypatch):
     monkeypatch.setattr(ingest, "RAW_DIR", tmp_path / "raw")
     monkeypatch.setattr(ingest, "STATE_FILE", tmp_path / "state" / "seen.json")
+    monkeypatch.setattr(ingest, "RUNS_FILE", tmp_path / "state" / "runs.jsonl")
 
 
 def test_first_run_fetches_all_and_strips_pii(tmp_path, monkeypatch):
@@ -29,7 +30,7 @@ def test_first_run_fetches_all_and_strips_pii(tmp_path, monkeypatch):
     c = FakeClient()
     assert ingest.run(client=c) == 250
     files = list((tmp_path / "raw").glob("*.jsonl.gz"))
-    rows = [json.loads(l) for l in gzip.open(files[0], "rt")]
+    rows = [json.loads(line) for line in gzip.open(files[0], "rt")]
     assert len(rows) == 250
     assert all("additionalInformations" not in r for r in rows)
 
@@ -78,7 +79,8 @@ def test_many_failures_abort_the_run(tmp_path, monkeypatch):
 
 def test_load_survives_a_truncated_raw_file(tmp_path):
     from rasff import load
-    raw = tmp_path / "raw"; raw.mkdir()
+    raw = tmp_path / "raw"
+    raw.mkdir()
     good = [json.dumps({"id": i, "subject": "x"}) + "\n" for i in range(50)]
     data = gzip.compress("".join(good).encode())
     (raw / "details_1.jsonl.gz").write_bytes(data[: len(data) - 12])  # cut off like a killed run
@@ -94,3 +96,14 @@ def test_max_minutes_stops_cleanly_and_resumes(tmp_path, monkeypatch):
     assert 0 < got < 250
     monkeypatch.setattr(ingest.time, "monotonic", lambda: 0)
     assert ingest.run(client=FakeClient(), full=True) == 250 - got
+
+
+def test_every_run_is_logged_even_when_it_fails(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch)
+    ingest.run(client=FakeClient(), max_new=50)
+    import pytest
+    with pytest.raises(RuntimeError):
+        ingest.run(client=FlakyClient(bad=range(900, 1001)), full=True)
+    runs = [json.loads(line) for line in (tmp_path / "state" / "runs.jsonl").read_text().splitlines()]
+    assert [r["stopped"] for r in runs] == ["max_new", "error"]
+    assert runs[0]["fetched"] == 50 and runs[1]["failed"] > 50

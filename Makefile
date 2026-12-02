@@ -1,4 +1,4 @@
-.PHONY: install test ingest backfill load transform export dashboard all sample
+.PHONY: install test lint ingest imports backfill load transform export docs health dashboard all sample
 
 install:
 	python -m pip install -e ".[dev]"
@@ -14,6 +14,9 @@ ingest:
 backfill:
 	python -m rasff.ingest --full
 
+imports:
+	python -m rasff.imports
+
 load:
 	python -m rasff.load
 
@@ -23,10 +26,19 @@ transform:
 export:
 	python -m rasff.export
 
+docs:
+	cd dbt && dbt docs generate --profiles-dir . --static && mkdir -p ../site/docs && cp target/static_index.html ../site/docs/index.html
+
+health:
+	python -m rasff.health
+
+lint:
+	ruff check src tests
+
 dashboard: export
 	cd site && python -m http.server 8000
 
-all: ingest load transform export
+all: ingest imports load transform export docs
 
 # run the whole thing offline on the 45 real records in tests/fixtures
 sample:
