@@ -42,9 +42,10 @@ jobs:
           restore-keys: rasff-data-
 
       # --full walks all search pages (cheap) and fetches only unseen details.
-      # ~80 details a minute, so 12,000 per run finishes the first backfill in
-      # three runs; after that a run fetches a few dozen.
-      - run: python -m rasff.ingest --full --max-new ${{ inputs.max_new || '12000' }}
+      # RASFF serves 40-80 details a minute, so a run stops after 210 minutes
+      # (or 12,000 records) and leaves time to build and deploy; the next run
+      # carries on. Once caught up, a run fetches a few dozen.
+      - run: python -m rasff.ingest --full --max-new ${{ inputs.max_new || '12000' }} --max-minutes 210
       # save even if a later step fails, so fetched records are never lost
       - uses: actions/cache/save@v4
         if: always()

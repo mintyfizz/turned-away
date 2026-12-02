@@ -84,3 +84,13 @@ def test_load_survives_a_truncated_raw_file(tmp_path):
     (raw / "details_1.jsonl.gz").write_bytes(data[: len(data) - 12])  # cut off like a killed run
     ids = [r["id"] for r in load.iter_latest_records(raw)]
     assert ids and ids == list(range(len(ids)))
+
+
+def test_max_minutes_stops_cleanly_and_resumes(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch)
+    clock = iter(range(0, 10_000, 30))  # every call to monotonic() advances 30 s
+    monkeypatch.setattr(ingest.time, "monotonic", lambda: next(clock))
+    got = ingest.run(client=FakeClient(), full=True, max_minutes=1)
+    assert 0 < got < 250
+    monkeypatch.setattr(ingest.time, "monotonic", lambda: 0)
+    assert ingest.run(client=FakeClient(), full=True) == 250 - got

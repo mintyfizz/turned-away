@@ -14,6 +14,7 @@ import argparse
 import gzip
 import json
 import logging
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -47,7 +48,8 @@ def save_state(state: dict[str, str]) -> None:
 
 
 def run(full: bool = False, max_pages: int | None = None, per_page: int = 100,
-        max_new: int | None = None, client: RasffClient | None = None) -> int:
+        max_new: int | None = None, max_minutes: float | None = None,
+        client: RasffClient | None = None) -> int:
     client = client or RasffClient()
     state = load_state()
     run_ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -56,6 +58,7 @@ def run(full: bool = False, max_pages: int | None = None, per_page: int = 100,
 
     fetched = 0
     failed: list[str] = []
+    deadline = time.monotonic() + max_minutes * 60 if max_minutes else None
     stale_in_page = 0
     with gzip.open(out_path, "wt", encoding="utf-8") as out:
         for i, summary in enumerate(client.iter_summaries(per_page, max_pages)):
@@ -86,6 +89,9 @@ def run(full: bool = False, max_pages: int | None = None, per_page: int = 100,
                 if max_new and fetched >= max_new:
                     log.info("reached --max-new %s; the next run continues", max_new)
                     break
+                if deadline and time.monotonic() > deadline:
+                    log.info("reached --max-minutes %s; the next run continues", max_minutes)
+                    break
             # end of a page: stop early on incremental runs when nothing on it was new
             if (i + 1) % per_page == 0:
                 if not full and stale_in_page == per_page:
@@ -109,9 +115,11 @@ def main() -> None:
     p.add_argument("--max-pages", type=int, default=None, help="limit pages (for testing)")
     p.add_argument("--max-new", type=int, default=None,
                    help="stop after this many detail fetches (lets CI backfill over several runs)")
+    p.add_argument("--max-minutes", type=float, default=None,
+                   help="stop fetching after this many minutes, so later steps still fit the CI time limit")
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    run(full=args.full, max_pages=args.max_pages, max_new=args.max_new)
+    run(full=args.full, max_pages=args.max_pages, max_new=args.max_new, max_minutes=args.max_minutes)
 
 
 if __name__ == "__main__":
